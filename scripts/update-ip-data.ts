@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { request } from "undici";
 import { parseIp } from "../src/server/ipLists.js";
+import { readDatacenterRanges } from "./datacenter-ranges.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
@@ -10,8 +11,7 @@ const DATA_DIR = path.resolve(__dirname, "../data");
 const ABUSE_IP_URL =
   "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-30d.ipv4";
 const ICLOUD_RELAY_URL = "https://mask-api.icloud.com/egress-ip-ranges.csv";
-const DATACENTER_URL =
-  "https://raw.githubusercontent.com/client9/ipcat/master/datacenters.csv";
+const DATACENTER_URL = "https://iptoasn.com/data/ip2asn-combined.tsv.gz";
 
 /**
  * Refuse to overwrite a list when the fresh copy has fewer than this fraction
@@ -28,13 +28,17 @@ interface PreparedList {
   rows: string[];
 }
 
-async function fetchText(url: string): Promise<string> {
+async function fetchBody(url: string) {
   const { body, statusCode } = await request(url);
-
-  if (statusCode && statusCode >= 400) {
+  if (statusCode !== 200) {
+    await body.dump();
     throw new Error(`Failed to fetch ${url}: HTTP ${statusCode}`);
   }
+  return body;
+}
 
+async function fetchText(url: string): Promise<string> {
+  const body = await fetchBody(url);
   const text = await body.text();
 
   // A 200 response that is actually an HTML error/interstitial page.
@@ -70,25 +74,6 @@ function isValidCidr(cidr: string): boolean {
   return Number.isInteger(prefix) && prefix >= 0 && prefix <= maxPrefix;
 }
 
-/** IP range that the runtime loader will accept. */
-function isValidIpRange(startIp: string, endIp: string): boolean {
-  const start = parseIp(startIp.trim());
-  const end = parseIp(endIp.trim());
-  if (!start || !end || start.kind !== end.kind) {
-    return false;
-  }
-
-  if (start.kind === "ipv4" && end.kind === "ipv4") {
-    return start.value <= end.value;
-  }
-
-  if (start.kind === "ipv6" && end.kind === "ipv6") {
-    return start.value <= end.value;
-  }
-
-  return false;
-}
-
 async function prepareAbuseIps(): Promise<PreparedList> {
   console.log("Fetching AbuseIPDB blocklist...");
   const text = await fetchText(ABUSE_IP_URL);
@@ -115,16 +100,12 @@ async function prepareIcloudRelayRanges(): Promise<PreparedList> {
 }
 
 async function prepareDatacenterRanges(): Promise<PreparedList> {
-  console.log("Fetching datacenter IP ranges (ipcat)...");
-  const text = await fetchText(DATACENTER_URL);
-  const rows = dataLines(text).filter((line) => {
-    const [start, end] = line.split(",");
-    return start !== undefined && end !== undefined && isValidIpRange(start, end);
-  });
+  console.log("Fetching datacenter IP ranges (IPtoASN)...");
+  const body = await fetchBody(DATACENTER_URL);
   return {
-    filename: "datacenter_ip_ranges.csv",
-    label: "datacenter range",
-    rows,
+    filename: "datacenter_asn_ranges.csv",
+    label: "datacenter ASN range",
+    rows: await readDatacenterRanges(body),
   };
 }
 
@@ -179,7 +160,8 @@ async function main(): Promise<void> {
     updatedAt: new Date().toISOString(),
     abuseIpCount: abuseCount,
     icloudRelayRangeCount: icloudCount,
-    datacenterRangeCount: datacenterCount,
+    datacenterRangeCount:
+      datacenterCount + existingRowCount(path.join(DATA_DIR, "datacenter_ip_ranges.csv")),
   };
 
   fs.writeFileSync(

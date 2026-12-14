@@ -322,7 +322,7 @@ function loadAbuseIps(content: string): Set<string> {
   return ips;
 }
 
-/** `start,end,provider,url` rows from ipcat datacenters.csv */
+/** Inclusive `start,end,provider` ranges, ignoring any trailing columns. */
 function loadDatacenterRanges(content: string): IntervalSet {
   const set = createIntervalSet();
 
@@ -360,14 +360,18 @@ function loadIcloudRelayRanges(content: string): IntervalSet {
  */
 export function createIpListChecker(dataDir = getDefaultDataDir()): IpListChecker {
   const abuseIps = loadAbuseIps(readDataFile(dataDir, "abuse_ip_db_30d_ips.csv"));
+  // The sources can overlap. Keep each binary search on disjoint ranges and
+  // prefer the current routing data over the archived IPv4 snapshot.
+  const asnRanges = loadDatacenterRanges(readDataFile(dataDir, "datacenter_asn_ranges.csv"));
   const datacenterRanges = loadDatacenterRanges(
     readDataFile(dataDir, "datacenter_ip_ranges.csv"),
   );
+  const datacenterRangeCount = asnRanges.size + datacenterRanges.size;
   const icloudRelayRanges = loadIcloudRelayRanges(
     readDataFile(dataDir, "icloud_private_relay_ip_ranges.csv"),
   );
 
-  if (abuseIps.size + datacenterRanges.size + icloudRelayRanges.size === 0) {
+  if (abuseIps.size + datacenterRangeCount + icloudRelayRanges.size === 0) {
     // One-time warning so it doesn't spam on every request if misconfigured.
     if (!warnedAboutMissingData.has(dataDir)) {
       warnedAboutMissingData.add(dataDir);
@@ -381,7 +385,7 @@ export function createIpListChecker(dataDir = getDefaultDataDir()): IpListChecke
   return {
     stats: {
       abuseIpCount: abuseIps.size,
-      datacenterRangeCount: datacenterRanges.size,
+      datacenterRangeCount,
       icloudRelayRangeCount: icloudRelayRanges.size,
     },
     check(ip: string): IpListMatchResult {
@@ -395,7 +399,8 @@ export function createIpListChecker(dataDir = getDefaultDataDir()): IpListChecke
         };
       }
 
-      const datacenterProvider = matchIntervalSet(datacenterRanges, parsed);
+      const datacenterProvider =
+        matchIntervalSet(asnRanges, parsed) ?? matchIntervalSet(datacenterRanges, parsed);
       const icloudRelayCountry = matchIntervalSet(icloudRelayRanges, parsed);
 
       return {
