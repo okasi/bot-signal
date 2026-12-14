@@ -649,7 +649,9 @@ own — they only cross the threshold in combination. Tune `scoreThreshold` per
 layer to trade friction for coverage.
 
 **How often is IP data updated?**
-Weekly (Mondays 04:00 UTC). Run `npm run update:ip-data` locally anytime.
+The lists are checked weekly (Mondays 04:00 UTC). Changes trigger an npm patch
+release. Upgrade `bot-signal` to pick up the new lists, or run `npm run update:ip-data`
+in a local checkout.
 
 **Works without bundlers?**
 Yes — ESM + CJS + types, plus a global IIFE build on unpkg/jsdelivr (`DetectBotClient.*`).
