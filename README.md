@@ -240,7 +240,7 @@ package controls a browser after all brand-specific artifacts are removed.
 Server reputation/geo signals can make `isLegitClient` false without setting
 `automation.isAutomated`; a risky IP is not automatically a browser bot.
 
-Bundled IP data is refreshed weekly. Run locally: `npm run update:ip-data`.
+Bundled IP data is refreshed daily. Run locally: `npm run update:ip-data`.
 
 ---
 
@@ -283,7 +283,7 @@ applications can reuse those global names.
 | `isIframeInconsistent` | 0.8 | A fresh iframe hands back the page's own `window`/`navigator`, or disagrees about `navigator.webdriver` |
 | `isErrorStackAutomation` | 0.85 | Error stack contains an automation source marker |
 | `isEngineInconsistent` | 0.8 | `eval.toString().length` (33 in V8, 37 in SpiderMonkey/JSC) or SpiderMonkey-only globals contradict the browser the UA claims |
-| `isGpuPlatformMismatch` | 0.6 | WebGL renderer names Direct3D off Windows, Metal off Apple, or Adreno/Mali off Android |
+| `isGpuPlatformMismatch` | 0.6 | WebGL renderer names Direct3D off Windows, Metal off Apple, or Adreno/Mali/PowerVR Rogue outside Android, ChromeOS or Linux with ARM or touch indicators |
 | `isMediaQueryInconsistent` | 0.5 | The CSS `resolution` query contradicts `devicePixelRatio` (2% tolerance for zoom and fractional scaling) |
 | `isLanguageInconsistent` | 0.45 | `language` disagrees with `languages[0]` |
 | `isPluginMimeTypeInconsistent` | 0.45 | Plugins and MIME types were patched inconsistently |
@@ -432,7 +432,7 @@ score-neutral. Use `spoofed` only for a conclusive known-identity mismatch;
 ambiguous authentication errors must be `unverified`.
 
 **Bundled IP data:** `data/datacenter_asn_ranges.csv` contains IPv4 and IPv6
-ranges for selected cloud and hosting networks, refreshed weekly from IPtoASN
+ranges for selected cloud and hosting networks, refreshed daily from IPtoASN
 (public domain, PDDL 1.0). These take precedence over `data/datacenter_ip_ranges.csv`,
 the archived ipcat IPv4 snapshot retained for additional providers. The selection
 is not exhaustive. A hosting match is a signal, not proof of automation.
@@ -654,7 +654,7 @@ own — they only cross the threshold in combination. Tune `scoreThreshold` per
 layer to trade friction for coverage.
 
 **How often is IP data updated?**
-The lists are checked weekly (Mondays 04:00 UTC). Changes trigger an npm patch
+The lists are checked daily (04:00 UTC). Changes trigger an npm patch
 release. Upgrade `bot-signal` to pick up the new lists, or run `npm run update:ip-data`
 in a local checkout.
 
