@@ -162,7 +162,9 @@ touch.
 | `datacenter_asn_ranges.csv` | IPtoASN combined IPv4/IPv6 TSV, filtered by hosting ASN |
 | `datacenter_ip_ranges.csv` | Archived `client9/ipcat` IPv4 fallback, not refreshed |
 
-Weekly refresh: `.github/workflows/update-ip-data.yml`
+Weekly refresh: `.github/workflows/update-ip-data.yml` dispatches `ip-data-updated`
+after pushing changed CSVs to `main`. `publish.yml` handles that event because
+pushes made with `GITHUB_TOKEN` do not trigger other workflows.
 Matching: `src/server/ipLists.ts` parses lists once into sorted numeric
 intervals (IPv4 as numbers, IPv6 as bigints) and binary-searches per lookup.
 IPv4-mapped IPv6 input normalizes to IPv4. Abuse entries may carry trailing
