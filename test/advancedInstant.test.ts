@@ -2040,6 +2040,24 @@ describe("engine, GPU, and display consistency", () => {
     ).toBe(true);
   });
 
+  const desktopLinux = "Mozilla/5.0 (X11; Linux x86_64)";
+  it.each([
+    ["Mali-G57 MC2", desktopLinux + " Chrome/151", "Linux armv81", 0, false],
+    ["Adreno (TM) 610", desktopLinux + " Chrome/151", "Linux aarch64", 0, false],
+    ["Mali-G68", desktopLinux + " SamsungBrowser/30.0", "Linux armv81", 5, false],
+    ["PowerVR Rogue", desktopLinux, "Linux x86_64", 5, false],
+    ["Mali-G68", "Mozilla/5.0 (X11; CrOS armv7l)", "Linux armv7l", 0, false],
+    ["Adreno", "Mozilla/5.0 (Linux; Android 15)", "Linux x86_64", 0, false],
+    ["Mali-G68", desktopLinux, "Linux x86_64", 0, true],
+    ["Adreno (TM) 740", CHROME_UA, "Linux armv81", 5, true],
+    ["Mali-G68", SAFARI_UA, "MacIntel", 5, true],
+    ["Mali-G68 Direct3D11", desktopLinux, "Linux armv81", 5, true],
+  ] as const)("checks %s on %s with %s and %i touch points", (gpu, ua, platform, maxTouchPoints, expected) => {
+    const context = withRenderer(gpu, ua);
+    Object.assign(context.navigator, { platform, maxTouchPoints });
+    expect(isGpuPlatformMismatch(context)).toBe(expected);
+  });
+
   it("accepts matching GPU and platform pairs", () => {
     expect(
       isGpuPlatformMismatch(

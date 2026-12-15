@@ -65,7 +65,7 @@ test/                         # vitest unit + patchright and playwright browser 
   ci.yml                      # typecheck + unit + both browser suites + build (Node 22+)
   pages.yml                   # build .pages/ and deploy via GitHub Pages Actions
   publish.yml                 # publish to npm on v* tags
-  update-ip-data.yml          # weekly blocklist refresh
+  update-ip-data.yml          # daily blocklist refresh
 ```
 
 ## Commands
@@ -162,7 +162,7 @@ touch.
 | `datacenter_asn_ranges.csv` | IPtoASN combined IPv4/IPv6 TSV, filtered by hosting ASN |
 | `datacenter_ip_ranges.csv` | Archived `client9/ipcat` IPv4 fallback, not refreshed |
 
-Weekly refresh: `.github/workflows/update-ip-data.yml` dispatches `ip-data-updated`
+Daily refresh: `.github/workflows/update-ip-data.yml` dispatches `ip-data-updated`
 after pushing changed CSVs to `main`. `publish.yml` handles that event because
 pushes made with `GITHUB_TOKEN` do not trigger other workflows.
 Matching: `src/server/ipLists.ts` parses lists once into sorted numeric

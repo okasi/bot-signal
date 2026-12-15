@@ -18,7 +18,6 @@ const GPU_PLATFORM_RULES: Array<{ renderer: RegExp; platform: RegExp }> = [
     renderer: /Metal Renderer|Apple GPU|Apple M\d/i,
     platform: /Macintosh|Mac OS X|iPhone|iPad|iPod/i,
   },
-  { renderer: /Adreno|Mali-|PowerVR Rogue/i, platform: /Android/i },
 ];
 
 /** `navigator.deviceMemory` is quantised to powers of two by every engine. */
@@ -385,7 +384,7 @@ export function isSoftwareRenderer(context: ExtendedWindow): boolean {
 
 /**
  * The WebGL renderer names a graphics backend the User-Agent's platform
- * cannot provide — Direct3D off Windows, Metal off Apple, Adreno off Android.
+ * cannot provide — Direct3D off Windows, Metal off Apple.
  */
 export function isGpuPlatformMismatch(context: ExtendedWindow): boolean {
   const identity = readWebGlIdentity(context);
@@ -395,6 +394,15 @@ export function isGpuPlatformMismatch(context: ExtendedWindow): boolean {
 
   const userAgent = context.navigator.userAgent;
   const gpu = `${identity.vendor} ${identity.renderer}`;
+  // Android desktop mode can report an x86 Linux UA while retaining ARM or touch hints.
+  if (/Adreno|Mali-|PowerVR Rogue/i.test(gpu) && !/Android|CrOS/i.test(userAgent)) {
+    const { platform, maxTouchPoints } = context.navigator;
+    const compatibleLinux =
+      /\bLinux\b/i.test(userAgent) &&
+      (/Linux\s+(?:arm|aarch64)/i.test(platform) ||
+        (/X11;\s*Linux\s+x86_64/i.test(userAgent) && maxTouchPoints > 0));
+    if (!compatibleLinux) return true;
+  }
   return GPU_PLATFORM_RULES.some(
     (rule) => rule.renderer.test(gpu) && !rule.platform.test(userAgent),
   );
