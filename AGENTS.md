@@ -62,7 +62,7 @@ test/                         # vitest unit + patchright and playwright browser 
   patchright/                   # real Chromium tests via patchright
   playwright/                   # actual Playwright, headed/headless, page-owned detection
 .github/workflows/
-  ci.yml                      # typecheck + unit + both browser suites + build (Node 22+)
+  ci.yml                      # typecheck + unit + both browser suites + build (Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0)
   pages.yml                   # build .pages/ and deploy via GitHub Pages Actions
   publish.yml                 # publish to npm on v* tags
   update-ip-data.yml          # blocklist refresh on Mon/Wed/Fri

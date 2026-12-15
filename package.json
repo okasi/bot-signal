@@ -155,7 +155,7 @@
     "vitest": "^3.2.4"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^24.15.0 || >=26.13.0"
   },
   "publishConfig": {
     "access": "public"
