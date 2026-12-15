@@ -15,7 +15,7 @@ service, no data leaves your infrastructure.
 
 [![npm version](https://img.shields.io/npm/v/bot-signal.svg)](https://www.npmjs.com/package/bot-signal)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
+[![Node.js](https://img.shields.io/node/v/bot-signal)](https://nodejs.org)
 [![CI](https://github.com/okasi/bot-signal/actions/workflows/ci.yml/badge.svg)](https://github.com/okasi/bot-signal/actions/workflows/ci.yml)
 [![IP data updates](https://github.com/okasi/bot-signal/actions/workflows/update-ip-data.yml/badge.svg)](https://github.com/okasi/bot-signal/actions/workflows/update-ip-data.yml)
 
@@ -35,7 +35,7 @@ Most bot-detection snippets are copy-pasted checks that rot quickly. The `bot-si
 |-------|------------|---------|
 | **Instant** | Browser (sync/async) | Automation artifacts, native tampering, realm/UA/GPU inconsistencies, CDP |
 | **Behavioral** | Browser (over time) | Robotic mouse/scroll/typing, synthetic events |
-| **Server** | Node >= 22 | Datacenter IPs, AbuseIPDB, TLS fingerprint mismatch, timezone spoofing |
+| **Server** | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 | Datacenter IPs, AbuseIPDB, TLS fingerprint mismatch, timezone spoofing |
 
 - **No API keys** — GeoIP and IP lists are bundled for offline lookups
 - **TypeScript-first** — full types, ESM + CJS, `sideEffects: false`
@@ -98,7 +98,7 @@ if (!result.isLegitClient) {
 |--------|----------|---------|
 | `bot-signal` | Everything (browser build in browser bundlers) + `isHuman()` | Browser + Node |
 | `bot-signal/browser` | Instant + behavioral only | Browser |
-| `bot-signal/server` | Server detection only | Node ≥ 22 |
+| `bot-signal/server` | Server detection only | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 |
 
 No bundler? Load the global build from a CDN:
 
@@ -139,7 +139,7 @@ flowchart LR
 | **Instant** | `isHuman` (or `detectInstantClient`) | Immediate | Browser |
 | **Instant+** | `isHumanAsync` (or `detectInstantClientAsync`) | Usually <500ms | Browser (adds WebGPU, CDP, permissions, high-entropy UA-CH, worker checks) |
 | **Behavioral** | `createBehavioralClientDetector` | 5–30s | Browser |
-| **Server** | `detectServerClientAsync` | ~1–5ms per IP | Node >= 22 |
+| **Server** | `detectServerClientAsync` | ~1–5ms per IP | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 |
 
 ### Instant
 

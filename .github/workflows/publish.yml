@@ -30,6 +30,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: "^24.15.0"
+          registry-url: https://registry.npmjs.org
+
       - name: Prepare automatic patch release
         if: env.AUTO_PATCH == 'true'
         run: |
@@ -46,12 +52,6 @@ jobs:
             echo "Tag v$TAG_VERSION does not match package.json version $PKG_VERSION"
             exit 1
           fi
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
 
       # Trusted Publishing requires npm 11.5.1 or newer. Do not rely on the
       # npm version bundled with the selected Node.js release.
