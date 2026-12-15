@@ -37,7 +37,7 @@ Most bot-detection snippets are copy-pasted checks that rot quickly. The `bot-si
 | **Behavioral** | Browser (over time) | Robotic mouse/scroll/typing, synthetic events |
 | **Server** | Node >= 22 | Datacenter IPs, AbuseIPDB, TLS fingerprint mismatch, timezone spoofing |
 
-- **No API keys** — GeoIP and IP blocklists are bundled and updated weekly (note: the full package is ~1.8 MB tarball / ~16 MB unpacked primarily due to the blocklist data)
+- **No API keys** — GeoIP and IP lists are bundled for offline lookups
 - **TypeScript-first** — full types, ESM + CJS, `sideEffects: false`
 - **Bundler-safe** — the root import resolves to a browser-only build in browser bundlers; explicit `/browser` and `/server` subpaths when you want to be precise
 - **IPv4 + IPv6** — blocklist matching handles IPv6 ranges and IPv4-mapped addresses, all via binary search (~1µs per lookup)
@@ -431,7 +431,14 @@ recognized UA, `verified` sets `automation.isAutomated` while remaining
 score-neutral. Use `spoofed` only for a conclusive known-identity mismatch;
 ambiguous authentication errors must be `unverified`.
 
-**Bundled IP data:** `data/datacenter_ip_ranges.csv` (ipcat), `data/abuse_ip_db_30d_ips.csv` (AbuseIPDB), `data/icloud_private_relay_ip_ranges.csv` (Apple, IPv4 + IPv6).
+**Bundled IP data:** `data/datacenter_asn_ranges.csv` contains IPv4 and IPv6
+ranges for selected cloud and hosting networks, refreshed weekly from IPtoASN
+(public domain, PDDL 1.0). These take precedence over `data/datacenter_ip_ranges.csv`,
+the archived ipcat IPv4 snapshot retained for additional providers. The selection
+is not exhaustive. A hosting match is a signal, not proof of automation.
+
+The other lists are `data/abuse_ip_db_30d_ips.csv` (AbuseIPDB) and
+`data/icloud_private_relay_ip_ranges.csv` (Apple, IPv4 + IPv6).
 
 Lists are parsed once into sorted intervals (~0.5s, lazily on first `clientIp`
 check); each lookup is then a binary search (~1µs). IPv4-mapped IPv6 input
@@ -442,12 +449,10 @@ once at boot to move that one-off parse cost out of the first request.
 > environments that load both ESM and CJS versions of the package you may
 > observe separate caches. This is harmless for the vast majority of use cases.
 
-> **IPv6 note:** the abuse and iCloud Relay lists cover IPv6, but the bundled
-> GeoIP database and the ipcat datacenter list are IPv4-only — so
-> `timezone-mismatch`, `accept-language-geo-mismatch`, and
-> `datacenter-browser-mismatch` don't yet apply to IPv6 clients. Pass
-> `ipTimezone`/`ipCountry`/`isDatacenterIp` yourself if you have an IPv6-capable
-> source.
+> **IPv6 note:** `datacenter-browser-mismatch` works with IPv6 hosting ranges.
+> The bundled GeoIP database is IPv4-only. Pass `ipTimezone` and `ipCountry`
+> from an IPv6-capable source for `timezone-mismatch` and
+> `accept-language-geo-mismatch` on IPv6 clients.
 
 ### Reference checker coverage
 

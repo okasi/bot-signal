@@ -55,6 +55,7 @@ data/                         # bundled blocklists (shipped in npm package)
 docs/                         # GitHub Pages demo source (index.html + app.js)
 scripts/build-site.ts         # builds .pages/ with dist/browser.js + stamped asset URLs
 scripts/update-ip-data.ts     # fetches and writes data/*.csv
+scripts/datacenter-ranges.ts  # selects cloud and hosting ASNs from IPtoASN
 test/                         # vitest unit + patchright and playwright browser tests
   fixtures/harness.html         # DOM fixtures for browser tests
   helpers/                      # test server + patchright harness
@@ -158,7 +159,8 @@ touch.
 |------|--------|
 | `abuse_ip_db_30d_ips.csv` | `borestad/blocklist-abuseipdb` (all countries) |
 | `icloud_private_relay_ip_ranges.csv` | `mask-api.icloud.com` (all countries, `cidr,country`) |
-| `datacenter_ip_ranges.csv` | `client9/ipcat` datacenters.csv |
+| `datacenter_asn_ranges.csv` | IPtoASN combined IPv4/IPv6 TSV, filtered by hosting ASN |
+| `datacenter_ip_ranges.csv` | Archived `client9/ipcat` IPv4 fallback, not refreshed |
 
 Weekly refresh: `.github/workflows/update-ip-data.yml`
 Matching: `src/server/ipLists.ts` parses lists once into sorted numeric
