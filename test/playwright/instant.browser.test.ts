@@ -139,12 +139,45 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       await page.locator("#device-log li").first().waitFor();
       const firstId = await page.locator("#device-visitor-id").textContent();
       expect(firstId).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+      const deviceId = await page.locator("#device-id").textContent();
+      expect(deviceId).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+      const comparison = page.locator("#comparison-rows code");
+      await comparison.first().waitFor();
+      const logos = page.locator("#comparison-rows img");
+      expect(await logos.evaluateAll(async (images) => Promise.all(images.map(async (image) => {
+        await (image as HTMLImageElement).decode();
+        return image.getAttribute("src");
+      })))).toEqual(["./chrome.svg", "./safari.png"]);
+      const [chromeVisitor, chromeDevice, initial, safariVisitor, safariDevice, score] = await comparison.allTextContents();
+      expect(chromeVisitor).not.toBe(safariVisitor);
+      expect(chromeDevice).toBe(safariDevice);
+      expect([initial, score]).toEqual(["0%", "60%"]);
+      const stage = page.locator("#comparison-stage");
+      await page.locator('#comparison-mode [value="weak"]').click();
+      await page.locator('#comparison-stage[data-match="weak"]').waitFor();
+      expect((await comparison.allTextContents()).slice(4)).toEqual([chromeDevice, "20%"]);
+      const network = page.locator('#comparison-inputs [value="network"]');
+      await network.press("Space");
+      await page.locator('#comparison-stage[data-match="none"]').waitFor();
+      expect(await network.getAttribute("aria-pressed")).toBe("false");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.locator('#comparison-mode [value="same"]').click();
+      await page.locator('#comparison-stage[data-match="shared"]').waitFor();
+      expect(await stage.evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0);
+      await page.locator('#comparison-mode [value="different"]').click();
+      await page.locator('#comparison-stage[data-match="none"]').waitFor();
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      expect(await comparison.nth(4).textContent()).not.toBe(chromeDevice);
+      expect(await comparison.last().textContent()).toBe("0%");
+      expect(await page.locator("#device-log li").count()).toBe(1);
       await page.getByRole("button", { name: "Wipe cookie & token, re-identify" }).click();
       await page.locator("#device-log li").nth(1).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).toBe(firstId);
+      expect(await page.locator("#device-id").textContent()).toBe(deviceId);
       await page.locator("#device-forget").click();
       await page.locator("#device-log li").nth(2).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).not.toBe(firstId);
+      expect(await page.locator("#device-id").textContent()).not.toBe(deviceId);
 
       for (const preset of ["curl-aws", "stealth-vpn", "relay", "clean"]) {
         await page.selectOption("#preset-select", preset);
