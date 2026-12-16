@@ -341,7 +341,7 @@ describe("MemoryVisitorStore", () => {
   });
 
   it("re-indexes visitors on save", async () => {
-    const store = new MemoryVisitorStore();
+    const store = new MemoryVisitorStore({ now: () => 0 });
     const record = { visitorId: "v", digests: {}, indexKeys: ["k1"], storageTokens: ["t1"], firstSeenAt: 0, lastSeenAt: 0, visitCount: 1 };
     await store.saveVisitor(record);
     await store.saveVisitor({ ...record, indexKeys: ["k2"], storageTokens: ["t2"] });
@@ -349,6 +349,100 @@ describe("MemoryVisitorStore", () => {
     expect(await store.findCandidates(["k2", "missing"])).toHaveLength(1);
     expect(await store.findVisitorByStorageToken("t1")).toBeUndefined();
     expect((await store.findVisitorByStorageToken("t2"))?.visitorId).toBe("v");
+  });
+
+  it("handles late arrivals, replacements, direct expiry and combined filters", async () => {
+    const time = clock(100);
+    const store = new MemoryVisitorStore({ now: time.now, retentionMs: 100, maxEvents: 3 });
+    const add = (timestamp: number, ip: string | null = "a") =>
+      store.addEvent({ eventId: String(timestamp), visitorId: "v", timestamp, ip, linkedId: "account" } as IdentificationEvent);
+    await add(90);
+    await add(50);
+    expect(await store.queryEvents({ since: 80 })).toMatchObject([{ timestamp: 90 }]);
+    expect(await store.queryEvents({ visitorId: "v", linkedId: "absent" })).toEqual([]);
+    expect(await store.queryEvents({ linkedId: "account" })).toHaveLength(2);
+    expect(await store.queryEvents({ linkedId: "absent" })).toEqual([]);
+    expect(await store.queryEvents({ limit: 0 })).toEqual([]);
+    await add(70);
+    await add(60);
+    await add(60, null);
+    expect(await store.getEvent("50")).toBeUndefined();
+    expect(await store.queryEvents({ visitorId: "v", ip: "a" })).toMatchObject([{ timestamp: 90 }, { timestamp: 70 }]);
+    expect(await store.queryEvents({ ip: "a" })).toHaveLength(2);
+    time.advance(91);
+    expect(await store.getEvent("90")).toBeUndefined();
+    expect(await store.queryEvents({ visitorId: "v" })).toEqual([]);
+  });
+
+  it("expires inactive visitors and evicts the least recently seen across every index", async () => {
+    const time = clock(100);
+    const store = new MemoryVisitorStore({ now: time.now, visitorRetentionMs: 10, maxVisitors: 2 });
+    const save = (id: string, lastSeenAt: number) => store.saveVisitor({
+      visitorId: id, indexKeys: ["shared"], storageTokens: [id], digests: {},
+      visitCount: 1, firstSeenAt: 90, lastSeenAt,
+    });
+    await save("a", 91);
+    await save("b", 92);
+    await save("a", 100);
+    await save("c", 98);
+    expect(await store.findVisitorByStorageToken("b")).toBeUndefined();
+    time.advance(10);
+    expect(await store.findCandidates(["shared"])).toMatchObject([{ visitorId: "a" }]);
+    time.advance(1);
+    expect(await store.getVisitor("a")).toBeUndefined();
+    expect(await store.findVisitorByStorageToken("a")).toBeUndefined();
+    expect(await store.findCandidates(["shared"])).toEqual([]);
+  });
+
+  it("tracks overlapping visits across two engines without losing updates", async () => {
+    const store = new MemoryVisitorStore();
+    const engines = [1, 2].map(() => createDeviceIntelligence({ salt: SALT, store, serverDetection }));
+    const visits = await Promise.all(Array.from({ length: 10 }, (_, i) =>
+      engines[i % 2].identify({ request: browserRequest, payload: payload(), linkedId: String(i) })));
+    expect(new Set(visits.map(v => v.event.visitorId)).size).toBe(1);
+    const newest = visits.find(v => v.event.visitCount === 10);
+    expect(newest?.event.smartSignals.velocity.distinctLinkedId["24h"]).toBe(10);
+  });
+
+  it("releases the write queue on failure and runs onEvent outside it", async () => {
+    const store = new MemoryVisitorStore();
+    const input = { payload: payload(), request: browserRequest };
+    const nested = createDeviceIntelligence({ salt: SALT, store, serverDetection });
+    const onEvent = vi.fn(async () => { await nested.identify(input); });
+    const intel = createDeviceIntelligence({ salt: SALT, store, serverDetection, onEvent });
+    vi.spyOn(store, "findCandidates").mockRejectedValueOnce(new Error("unavailable"));
+    await expect(intel.identify(input)).rejects.toThrow("unavailable");
+    const { event } = await intel.identify(input);
+    expect((await store.getVisitor(event.visitorId))?.visitCount).toBe(2);
+  });
+
+  it("keeps database adapters independent of the memory queue", async () => {
+    const store = new MemoryVisitorStore();
+    const adapter = {
+      getVisitor: store.getVisitor.bind(store),
+      findVisitorByStorageToken: store.findVisitorByStorageToken.bind(store),
+      findCandidates: store.findCandidates.bind(store),
+      saveVisitor: store.saveVisitor.bind(store),
+      addEvent: store.addEvent.bind(store),
+      getEvent: store.getEvent.bind(store),
+      queryEvents: store.queryEvents.bind(store),
+      deleteVisitor: store.deleteVisitor.bind(store),
+      consumeOnce: store.consumeOnce.bind(store),
+    };
+    const intel = createDeviceIntelligence({ salt: SALT, serverDetection, store: adapter });
+    expect((await intel.identify({ payload: payload(), request: browserRequest })).event.visitCount).toBe(1);
+  });
+
+  it("orders mixed expiries and keeps replay protection through the exact deadline", async () => {
+    const time = clock(0);
+    const store = new MemoryVisitorStore({ now: time.now });
+    const deadlines = [9, 3, 5, 6, 8, 2, 1, 7, 4, 12, 11, 10];
+    for (const n of deadlines) expect(await store.consumeOnce(String(n), n)).toBe(true);
+    for (let i = 1; i <= 12; i++) {
+      time.advance(1);
+      expect(await store.consumeOnce(String(i), i)).toBe(false);
+      expect(await store.consumeOnce(String(i - 1), 100)).toBe(true);
+    }
   });
 
   it("uses defaults", async () => {

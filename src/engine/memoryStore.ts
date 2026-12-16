@@ -1,3 +1,4 @@
+import { TimeIndex } from "./timeIndex.js";
 import type {
   EventQuery,
   IdentificationEvent,
@@ -10,6 +11,10 @@ export interface MemoryVisitorStoreOptions {
   retentionMs?: number;
   /** Cap on stored events (oldest dropped first). Default 100 000. */
   maxEvents?: number;
+  /** Inactivity window for matching a visitor. Defaults to retentionMs. */
+  visitorRetentionMs?: number;
+  /** Cap on visitors, least recently seen first. Default 100 000. */
+  maxVisitors?: number;
   now?: () => number;
 }
 
@@ -38,8 +43,15 @@ export class MemoryVisitorStore implements VisitorStore {
   private readonly visitors = new Map<string, VisitorRecord>();
   private readonly keyIndex = new Map<string, Set<string>>();
   private readonly tokenIndex = new Map<string, string>();
-  private events: IdentificationEvent[] = [];
-  private readonly consumed = new Map<string, number>();
+  private readonly events = new Map<string, IdentificationEvent>();
+  private readonly byVisitor = new Map<string, Set<string>>();
+  private readonly byLinkedId = new Map<string, Set<string>>();
+  private readonly byIp = new Map<string, Set<string>>();
+  private readonly eventTimes = new TimeIndex();
+  private readonly visitorTimes = new TimeIndex();
+  private readonly replayExpiry = new TimeIndex();
+  private readonly visitorRetentionMs: number;
+  private readonly maxVisitors: number;
   private readonly retentionMs: number;
   private readonly maxEvents: number;
   private readonly now: () => number;
@@ -47,19 +59,24 @@ export class MemoryVisitorStore implements VisitorStore {
   constructor(options: MemoryVisitorStoreOptions = {}) {
     this.retentionMs = options.retentionMs ?? 30 * DAY_MS;
     this.maxEvents = options.maxEvents ?? 100_000;
+    this.visitorRetentionMs = options.visitorRetentionMs ?? this.retentionMs;
+    this.maxVisitors = options.maxVisitors ?? 100_000;
     this.now = options.now ?? Date.now;
   }
 
   async getVisitor(visitorId: string): Promise<VisitorRecord | undefined> {
+    this.pruneVisitors();
     return this.visitors.get(visitorId);
   }
 
   async findVisitorByStorageToken(token: string): Promise<VisitorRecord | undefined> {
+    this.pruneVisitors();
     const visitorId = this.tokenIndex.get(token);
     return visitorId === undefined ? undefined : this.visitors.get(visitorId);
   }
 
   async findCandidates(indexKeys: string[]): Promise<VisitorRecord[]> {
+    this.pruneVisitors();
     const ids = new Set<string>();
     for (const key of indexKeys) {
       for (const id of this.keyIndex.get(key) ?? []) {
@@ -70,82 +87,90 @@ export class MemoryVisitorStore implements VisitorStore {
   }
 
   async saveVisitor(record: VisitorRecord): Promise<void> {
-    const previous = this.visitors.get(record.visitorId);
-    if (previous) {
-      previous.indexKeys.forEach((key) => removeFromIndex(this.keyIndex, key, record.visitorId));
-      previous.storageTokens.forEach((token) => this.tokenIndex.delete(token));
-    }
+    this.removeVisitor(record.visitorId);
     this.visitors.set(record.visitorId, record);
+    this.visitorTimes.set(record.visitorId, record.lastSeenAt);
     record.indexKeys.forEach((key) => addToIndex(this.keyIndex, key, record.visitorId));
     record.storageTokens.forEach((token) => this.tokenIndex.set(token, record.visitorId));
+    this.pruneVisitors();
   }
 
   async addEvent(event: IdentificationEvent): Promise<void> {
-    this.events.push(event);
-    this.prune();
+    const { eventId, visitorId, ip, timestamp } = event;
+    if (this.events.has(eventId)) this.removeEvent(eventId);
+    this.events.set(eventId, event);
+    addToIndex(this.byVisitor, visitorId, eventId);
+    if (event.linkedId !== null) addToIndex(this.byLinkedId, event.linkedId, eventId);
+    if (ip !== null) addToIndex(this.byIp, ip, eventId);
+    this.eventTimes.set(eventId, timestamp);
+    this.pruneEvents();
   }
 
   async queryEvents(query: EventQuery): Promise<IdentificationEvent[]> {
-    this.prune();
+    this.pruneEvents();
+    const limit = query.limit ?? Infinity;
+    if (limit <= 0) return [];
+    let ids: Iterable<string> | undefined;
+    if (query.visitorId !== undefined) ids = this.byVisitor.get(query.visitorId);
+    else if (query.ip !== undefined) ids = this.byIp.get(query.ip);
+    else if (query.linkedId !== undefined) ids = this.byLinkedId.get(query.linkedId);
+    else ids = this.events.keys();
     const matches: IdentificationEvent[] = [];
-    for (let index = this.events.length - 1; index >= 0; index -= 1) {
-      const event = this.events[index]!;
-      if (query.since !== undefined && event.timestamp < query.since) {
-        break;
-      }
-      if (
-        (query.visitorId === undefined || event.visitorId === query.visitorId) &&
-        (query.ip === undefined || event.ip === query.ip) &&
-        (query.linkedId === undefined || event.linkedId === query.linkedId)
-      ) {
-        matches.push(event);
-        if (query.limit !== undefined && matches.length >= query.limit) {
-          break;
-        }
-      }
+    for (const id of ids ?? []) {
+      const event = this.events.get(id)!;
+      if (query.since !== undefined && event.timestamp < query.since) continue;
+      if (query.ip !== undefined && event.ip !== query.ip) continue;
+      if (query.linkedId !== undefined && event.linkedId !== query.linkedId) continue;
+      matches.push(event);
     }
-    return matches;
+    // A slow request may finish after a newer one. Reverse to break ties by insertion.
+    matches.reverse().sort((a, b) => b.timestamp - a.timestamp);
+    return matches.length > limit ? matches.slice(0, limit) : matches;
   }
 
   async getEvent(eventId: string): Promise<IdentificationEvent | undefined> {
-    return this.events.find((event) => event.eventId === eventId);
+    this.pruneEvents();
+    return this.events.get(eventId);
   }
 
   async deleteVisitor(visitorId: string): Promise<boolean> {
-    const record = this.visitors.get(visitorId);
-    this.events = this.events.filter((event) => event.visitorId !== visitorId);
-    if (!record) {
-      return false;
+    this.pruneVisitors();
+    for (const id of this.byVisitor.get(visitorId) ?? []) {
+      this.eventTimes.delete(id);
+      this.removeEvent(id);
     }
+    this.visitorTimes.delete(visitorId);
+    return this.removeVisitor(visitorId);
+  }
+
+  private removeVisitor(visitorId: string): boolean {
+    const record = this.visitors.get(visitorId);
+    if (!record) return false;
     record.indexKeys.forEach((key) => removeFromIndex(this.keyIndex, key, visitorId));
     record.storageTokens.forEach((token) => this.tokenIndex.delete(token));
-    this.visitors.delete(visitorId);
-    return true;
+    return this.visitors.delete(visitorId);
+  }
+
+  private removeEvent(id: string): void {
+    const event = this.events.get(id)!;
+    removeFromIndex(this.byVisitor, event.visitorId, id);
+    if (event.linkedId !== null) removeFromIndex(this.byLinkedId, event.linkedId, id);
+    if (event.ip !== null) removeFromIndex(this.byIp, event.ip, id);
+    this.events.delete(id);
   }
 
   async consumeOnce(key: string, expiresAt: number): Promise<boolean> {
-    const current = this.now();
-    for (const [stored, expiry] of this.consumed) {
-      if (expiry < current) {
-        this.consumed.delete(stored);
-      }
-    }
-    if (this.consumed.has(key)) {
-      return false;
-    }
-    this.consumed.set(key, expiresAt);
+    this.replayExpiry.prune(this.now(), Infinity);
+    if (this.replayExpiry.has(key)) return false;
+    this.replayExpiry.set(key, expiresAt);
     return true;
   }
 
-  private prune(): void {
-    const cutoff = this.now() - this.retentionMs;
-    let start = 0;
-    while (start < this.events.length && this.events[start]!.timestamp < cutoff) {
-      start += 1;
-    }
-    start = Math.max(start, this.events.length - this.maxEvents);
-    if (start > 0) {
-      this.events = this.events.slice(start);
-    }
+  private pruneVisitors(): void {
+    this.visitorTimes.prune(this.now() - this.visitorRetentionMs, this.maxVisitors, (id) => this.removeVisitor(id));
+  }
+
+  private pruneEvents(): void {
+    this.eventTimes.prune(this.now() - this.retentionMs, this.maxEvents, (id) => this.removeEvent(id));
   }
 }

@@ -44,6 +44,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Check for dead code
+        run: npm run lint:deadcode
+
       - name: Unit coverage
         run: npm run test:coverage
 

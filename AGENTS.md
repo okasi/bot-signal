@@ -66,7 +66,10 @@ src/
   server/scoring.ts           # re-exports scoreCore + detectServerClientAsync (enrichment)
   server/deviceIntelligence.ts # Node createDeviceIntelligence (defaults to detectServerClientAsync)
 data/                         # bundled blocklists (shipped in npm package)
-docs/                         # GitHub Pages demo source (index.html + app.js)
+docs/                         # Pages demo. app.js boots instant, behavioral, server, device and protect modules
+  ui.js                       # shared DOM, clipboard, banner and meter helpers
+  demo-server.js              # isolated simulations and in-tab engine
+knip.json                     # public entries, demo and standalone tools for dead-code checks
 scripts/build-site.ts         # builds .pages/ with dist/browser.js + dist/edge.js (in-tab demo engine) + stamped asset URLs
 scripts/update-ip-data.ts     # fetches and writes data/*.csv
 scripts/datacenter-ranges.ts  # selects cloud and hosting ASNs from IPtoASN
@@ -94,7 +97,8 @@ npm run test:playwright     # browser tests (actual Playwright, headed + headles
 npm run test:all            # unit + patchright + playwright
 npm run build
 npm run lint:package        # publint + Are The Types Wrong
-npm run check               # typecheck + coverage + both browser suites + build + package lint
+npm run lint:deadcode       # Knip checks internal exports, files and dependencies
+npm run check               # typecheck + Knip + coverage + both browser suites + build + package lint
 npm run build:site        # GitHub Pages artifact in .pages/
 npm run update:ip-data    # refresh data/*.csv from upstream sources
 ```
@@ -186,6 +190,12 @@ touch.
 - Challenges and tokens are HMAC-signed, expiring and single-use via
   `VisitorStore.consumeOnce`. Database stores must implement it atomically.
 - Decision reasons stay server-side: the Fetch handler never returns them.
+- MemoryVisitorStore indexes events by visitor, IP and linked ID. TimeIndex
+  orders expiry and eviction by timestamp. Keep replay deadlines separate.
+  Serialize memory-store matching through event insertion. Run external
+  detection and onEvent outside that queue.
+- Demo presets use the edge scorer. Custom toggles use the same signal metadata,
+  aggregateServerSuspicionScore and DEFAULT_SERVER_THRESHOLD.
 - The demo (`docs/`) runs the real engine in the tab from `edge.js`; keep the
   ids the Playwright demo test relies on (`#instant-banner`,
   `#hero-verdict-text`, `#copy-detection`, `#device-visitor-id`, `#device-log`).

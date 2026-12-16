@@ -5,7 +5,7 @@ const IV_LENGTH = 12;
 const MIN_SEALED_LENGTH = 1 + IV_LENGTH + 16;
 
 /** Accepts a 32-byte key as base64/base64url text or raw bytes. */
-export function normalizeSealKey(key: string | Uint8Array): Uint8Array<ArrayBuffer> {
+function normalizeSealKey(key: string | Uint8Array): Uint8Array<ArrayBuffer> {
   const bytes = typeof key === "string" ? fromBase64(key) : new Uint8Array(key);
   if (bytes.length !== 32) {
     throw new Error("bot-signal sealKey must be 32 bytes (base64 string or bytes)");

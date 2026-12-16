@@ -82,6 +82,10 @@ jobs:
         if: steps.publish_status.outputs.should_publish == 'true'
         run: npm run typecheck
 
+      - name: Check for dead code
+        if: steps.publish_status.outputs.should_publish == 'true'
+        run: npm run lint:deadcode
+
       - name: Unit coverage
         if: steps.publish_status.outputs.should_publish == 'true'
         run: npm run test:coverage

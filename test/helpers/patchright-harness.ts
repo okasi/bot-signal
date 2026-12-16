@@ -59,7 +59,7 @@ export const INSTANT_RESULT_KEYS = [
   "isLegitClient",
 ] as const;
 
-export interface InstantSignalSummary {
+interface InstantSignalSummary {
   id: string;
   triggered: boolean;
   weight: number;
@@ -91,7 +91,7 @@ export interface PatchrightSession {
  * Patchright evaluates scripts in an isolated execution context (not the page's
  * main world). Load the browser bundle there so page.evaluate can call detection APIs.
  */
-export async function injectDetectionBundle(page: Page): Promise<void> {
+async function injectDetectionBundle(page: Page): Promise<void> {
   const bundle = readBrowserBundle();
   const injected = await page.evaluate((code) => {
     const blob = new Blob([code], { type: "text/javascript" });
@@ -251,18 +251,6 @@ export async function runMainWorldInstantDetectionAsync(
   return result;
 }
 
-export async function runBehavioralObserve(
-  page: Page,
-  durationMs: number,
-  scoreThreshold = 0.55,
-): Promise<{
-  suspicionScore: number;
-  isLegitClient: boolean;
-  signals: Array<{ id: string; triggered: boolean }>;
-}> {
-  return runBehavioralScenario(page, "idle", durationMs, scoreThreshold);
-}
-
 export type BehavioralScenario =
   | "idle"
   | "linear-mouse"
@@ -418,41 +406,6 @@ export async function runBehavioralScenario(
     },
     { activeScenario: scenario, durationMs: observeMs, threshold: scoreThreshold },
   );
-}
-
-/** @deprecated Patchright isolated context ignores Playwright mouse APIs — use runBehavioralScenario */
-export async function linearMousePath(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "linear-mouse", 0);
-}
-
-/** @deprecated Use runBehavioralScenario */
-export async function organicMousePath(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "organic-combo", 0);
-}
-
-/** @deprecated Use runBehavioralScenario */
-export async function teleportMouse(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "teleport-mouse", 0);
-}
-
-/** @deprecated Use runBehavioralScenario */
-export async function linearScroll(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "linear-scroll", 0);
-}
-
-/** @deprecated Use runBehavioralScenario */
-export async function organicScroll(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "organic-combo", 0);
-}
-
-/** @deprecated Use runBehavioralScenario */
-export async function linearTyping(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "linear-typing", 0);
-}
-
-/** @deprecated Use runBehavioralScenario */
-export async function organicTyping(page: Page): Promise<void> {
-  await runBehavioralScenario(page, "organic-combo", 0);
 }
 
 export function triggeredSignalIds(

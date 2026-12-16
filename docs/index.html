@@ -606,7 +606,7 @@ return serveContent();</code></pre>
               <p class="section__desc">
                 <code>detectServerClientAsync()</code> runs in Node — GeoIP, datacenter ranges,
                 AbuseIPDB, iCloud Private Relay, and TLS fingerprints, all offline. This simulator
-                uses the library's real weights and formula:
+                runs the edge scorer on sample requests. Custom mode combines selected weights independently:
                 <code>score&nbsp;=&nbsp;1&nbsp;−&nbsp;Π(1&nbsp;−&nbsp;wᵢ)</code>.
               </p>
               <p class="section__note" role="note">
@@ -649,8 +649,8 @@ return serveContent();</code></pre>
                 </div>
                 <div class="meter__track">
                   <div class="meter__fill" id="server-score-fill"></div>
-                  <div class="meter__threshold" style="--at: 50%">
-                    <span class="meter__threshold-label">0.50 threshold</span>
+                  <div class="meter__threshold" id="server-threshold">
+                    <span class="meter__threshold-label"></span>
                   </div>
                 </div>
                 <div class="meter__scale"><span>0 · human</span><span>1 · automated</span></div>
@@ -658,7 +658,7 @@ return serveContent();</code></pre>
 
               <div class="server-code">
                 <div class="server-code__head">
-                  <span>Illustrative context · signals score independently</span>
+                  <span>Preset request or custom signal selection</span>
                   <button class="copy-mini" data-copy-target="server-json" type="button">Copy</button>
                 </div>
                 <pre><code id="server-json"></code></pre>
