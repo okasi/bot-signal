@@ -1048,12 +1048,16 @@ async function simulation(key) {
   const { engine } = await loadDemoServer();
   const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT });
   const request = { userAgent: key === "bot" ? "python-requests/2.31.0" : "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15" };
+  // Use one complete synthetic device for both prior visits and this submission.
+  const components = Object.fromEntries(engine.DEVICE_COMPONENT_NAMES.map((name) => [name, "demo-" + name]));
+  Object.assign(components, { platform: "MacIntel", timezone: "Europe/Stockholm", languages: "en-US,en" });
   const grey = key === "grey";
   return {
     intel,
     request: () => request,
     mutate: (payload) => ({
       ...payload,
+      components,
       storageToken: null,
       detection: { suspicionScore: 0, signals: [], automationKind: "unknown" },
       smartSignals: {
@@ -1330,7 +1334,7 @@ $("protect-form").addEventListener("submit", async (event) => {
         if (step.type === "identify") {
           identified = step.result;
           challenge = step.result.challenge;
-          addStep("good", "Device signals collected in the browser", `${Math.round(step.durationMs)} ms · 18 components + smart signals, sent once`);
+          addStep("good", simulated ? "Simulated device profile" : "Device signals collected in the browser", simulated ? "Isolated history · 18 sample components + smart signals" : `${Math.round(step.durationMs)} ms · 18 components + smart signals`);
           const tone = step.result.decision === "allow" ? "good" : step.result.decision === "challenge" ? "warn" : "bad";
           const reasons = step.result.reasons.length ? step.result.reasons.join(" · ") : "nothing suspicious";
           addStep(tone, `Server decision for "${action}": ${step.result.decision}`, `Suspect score ${step.result.event.smartSignals.suspectScore}/100 · ${reasons}`);
