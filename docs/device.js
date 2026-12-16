@@ -1,5 +1,5 @@
 import { identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
-import { DEMO_ENDPOINT, demoFetch, loadDemoServer } from "./demo-server.js";
+import { browserComparison, DEMO_ENDPOINT, demoFetch, loadDemoServer } from "./demo-server.js";
 import { $ } from "./ui.js";
 
 let lastEvent;
@@ -9,7 +9,7 @@ function formatTime(timestamp) {
 }
 
 const MATCH_TEXT = {
-  new: "First visit: new device registered",
+  new: "First visit for this visitor ID",
   storage: "Recognised by its first-party token",
   fingerprint: "Recognised by device fingerprint alone",
 };
@@ -42,7 +42,7 @@ function renderSmartSignals(signals) {
       signals.vpn.detected || signals.proxy ? "hit" : "ok",
     ),
     smartItem("Visits · 24 h", String(velocity.events["24h"])),
-    smartItem("Accounts on device · 24 h", String(velocity.distinctLinkedId["24h"]), velocity.distinctLinkedId["24h"] > 2 ? "hit" : "ok"),
+    smartItem("Accounts per visitor · 24 h", String(velocity.distinctLinkedId["24h"]), velocity.distinctLinkedId["24h"] > 2 ? "hit" : "ok"),
   );
 }
 
@@ -55,8 +55,12 @@ function renderDevice(event, note) {
   id.classList.remove("is-flash");
   void id.offsetWidth;
   id.classList.add("is-flash");
-  $("hero-stat-visitor").textContent = event.visitorId.slice(0, 8);
-  $("hero-stat-visitor").title = event.visitorId;
+  $("device-id").textContent = event.deviceId;
+  $("device-group-confidence").textContent = event.deviceConfidence
+    ? `Device confidence · ${Math.round(event.deviceConfidence * 100)}%`
+    : "Device confidence · 0% · no confirmed match";
+  $("hero-stat-visitor").textContent = event.deviceId.slice(0, 8);
+  $("hero-stat-visitor").title = event.deviceId;
 
   const meta = $("device-match");
   const sameAfterWipe = note === "wipe" && previous && previous.visitorId === event.visitorId;
@@ -107,6 +111,7 @@ export async function runIdentify(note) {
     });
     if (captured) renderDevice(captured, note);
   } catch (error) {
+    $("device-id").textContent = "unavailable";
     $("device-visitor-id").textContent = "unavailable";
     $("device-match").textContent = `The identification engine could not load here (${error.message}).`;
   } finally {
@@ -138,3 +143,98 @@ $("device-forget").addEventListener("click", async () => {
   wipeClientIdentifiers();
   runIdentify("forget");
 });
+
+function comparisonRow(browser, event, first = false) {
+  const row = document.createElement("div");
+  const name = document.createElement("strong");
+  const logo = document.createElement("img");
+  logo.src = browser === "Chrome" ? "./chrome.svg" : "./safari.png";
+  logo.alt = "";
+  name.append(logo, browser);
+  row.className = first ? "chrome" : "safari";
+  row.append(name);
+  for (const [label, value] of [
+    ["Visitor ID", event.visitorId],
+    ["Device ID", event.deviceId],
+    [first ? "Device confidence · first visit" : "Device confidence", Math.round(event.deviceConfidence * 100) + "%"],
+  ]) {
+    const cell = document.createElement("div");
+    const code = document.createElement("code");
+    code.textContent = value;
+    cell.append(label, code);
+    row.append(cell);
+  }
+  return row;
+}
+
+const presets = {
+  same: { fonts: true, screen: true, network: true },
+  weak: { fonts: false, screen: true, network: true },
+  different: { fonts: false, screen: false, network: true },
+};
+
+function animateComparison() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const stage = $("comparison-stage");
+  stage.classList.remove("scanning");
+  void stage.offsetWidth;
+  stage.classList.add("scanning");
+}
+
+async function showComparison() {
+  const modes = $("comparison-mode").querySelectorAll("button");
+  const inputs = $("comparison-inputs").querySelectorAll("button");
+  const result = $("comparison-result");
+  const stage = $("comparison-stage");
+  let revision = 0;
+  const compare = browserComparison();
+
+  async function render(settings) {
+    const current = ++revision;
+    for (const button of modes) {
+      const active = Object.entries(presets[button.value]).every(([key, value]) => settings[key] === value);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    for (const button of inputs) button.setAttribute("aria-pressed", String(settings[button.value]));
+    try {
+      const run = await compare;
+      const { chrome, safari } = await run(settings);
+      if (current !== revision) return;
+      const shared = safari.deviceId === chrome.deviceId;
+      const percent = Math.round(safari.deviceConfidence * 100);
+      $("comparison-rows").replaceChildren(comparisonRow("Chrome", chrome, true), comparisonRow("Safari", safari));
+      stage.dataset.match = !shared ? "none" : percent === 20 ? "weak" : "shared";
+      $("comparison-score").textContent = percent + "%";
+      $("comparison-arc").style.strokeDashoffset = 100 - percent;
+      result.textContent = shared ? "Two visitors, one device ID" : "Two visitors, two device IDs";
+      $("comparison-reason").textContent = !shared
+        ? settings.screen ? "Different fonts and IP addresses leave too little evidence." : "The screen dimensions differ, so neither matching rule applies."
+        : percent === 20
+          ? "Fonts differ. A recent visit on the same IP gives a weak match."
+          : "The device profile and three of five supporting signals agree.";
+      if (current > 1) animateComparison();
+    } catch {
+      if (current !== revision) return;
+      result.textContent = "The comparison engine could not load in this browser.";
+    }
+  }
+
+  for (const button of modes) button.addEventListener("click", () => render(presets[button.value]));
+  for (const button of inputs) {
+    button.addEventListener("click", () => {
+      const settings = Object.fromEntries([...inputs].map((input) => [input.value, input.getAttribute("aria-pressed") === "true"]));
+      settings[button.value] = !settings[button.value];
+      render(settings);
+    });
+  }
+  await render(presets.same);
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) {
+      animateComparison();
+      observer.disconnect();
+    }
+  }, { threshold: 0.35 });
+  observer.observe(stage);
+}
+
+showComparison();

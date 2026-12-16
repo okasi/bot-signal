@@ -33,6 +33,7 @@ Most bot-detection snippets are copy-pasted checks that rot quickly. The `bot-si
 
 **[Try the live demo](https://okasi.github.io/bot-signal/)**
 
+- [Cross-browser comparison](https://okasi.github.io/bot-signal/#cross-browser) runs simulated Chrome and Safari visits through the engine. Toggle font, screen and IP agreement to see the confidence gauge and device IDs update without changing your own visit history.
 - [Device ID](https://okasi.github.io/bot-signal/#device) lets you compare a repeat visit, clearing the first-party token, and deleting the visitor. The demo keeps its matching database in localStorage. Clearing all site data removes it too.
 - [Protection](https://okasi.github.io/bot-signal/#protect) runs the edge engine in your tab. Try **Low risk**, **Incognito + spoofed canvas**, and **Headless script** on signup to see allow, challenge, and block. Switch to content to compare policies. Simulations use separate in-memory stores.
 - **You** uses real browser signals. The static site has no server-side IP reputation lookup. No account is created.

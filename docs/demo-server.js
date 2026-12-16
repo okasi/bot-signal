@@ -23,7 +23,7 @@ export function loadDemoServer() {
   demoServer ??= import("./edge.js").then(async (engine) => {
     const store = new engine.MemoryVisitorStore();
     for (const record of readDemoDb()) await store.saveVisitor(record);
-    const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT, store });
+    const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT, store, crossBrowserDeviceId: true });
     async function persist(visitorId) {
       try {
         const record = await store.getVisitor(visitorId);
@@ -75,6 +75,35 @@ export async function simulation(key) {
   };
 }
 
+// Keep the comparison entirely separate from persisted visits and browser tokens.
+export async function browserComparison() {
+  const { engine } = await loadDemoServer();
+  const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT, crossBrowserDeviceId: true });
+  const clean = await simulation("clean");
+  const base = clean.mutate({ v: 1, durationMs: 0 });
+  const request = { clientIp: "192.0.2.10" };
+  function visit(engine, overrides, context = request) {
+    const components = {
+      ...base.components, screen: "900x1440x24@2", hardware: "8|8", touch: "0|0", ...overrides,
+    };
+    return engine.identify({ payload: { ...base, components }, request: context });
+  }
+  const { event: chrome } = await visit(intel, { browser: "chrome/macos", platform: "macOS" });
+  const seed = await intel.getVisitor(chrome.visitorId);
+  return async ({ fonts, screen, network }) => {
+    const store = new engine.MemoryVisitorStore();
+    await store.saveVisitor(seed);
+    const trial = engine.createDeviceIntelligence({ salt: DEMO_SALT, store, crossBrowserDeviceId: true });
+    const { event: safari } = await visit(trial, {
+      browser: "safari/macos", hardware: "8|?", canvas: "safari", audio: "safari",
+      webgl: "safari", math: "safari", vendor: "Apple",
+      fonts: fonts ? base.components.fonts : "restricted",
+      screen: screen ? "900x1440x24@2" : "1080x1920x24@1",
+    }, network ? request : { clientIp: "192.0.2.11" });
+    return { chrome, safari };
+  };
+}
+
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
@@ -104,6 +133,8 @@ export function demoFetch(scenarioKey, onStep, simulated) {
     return jsonResponse(200, {
       eventId: result.event.eventId,
       visitorId: result.event.visitorId,
+      deviceId: result.event.deviceId,
+      deviceConfidence: result.event.deviceConfidence,
       confidence: result.event.confidence,
       sealedResult: result.sealedResult,
       // Simulated attackers don't get to plant identifiers in your real browser.

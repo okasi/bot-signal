@@ -247,12 +247,11 @@
           <header class="section__head">
             <div>
               <p class="section__kicker">Device intelligence · self-hosted</p>
-              <h2 id="device-title">Can we match your device after a cookie wipe?</h2>
+              <h2 id="device-title">What changes when you switch browsers?</h2>
               <p class="section__desc">
-                <code>identify()</code> collects 18 device components in the browser. Your server
-                matches them against earlier visits using salted HMAC digests plus a first-party
-                token. When enough components match, a returning device can recover its <code>visitorId</code>, with a confidence score and smart signals: incognito,
-                VPN, virtual machine, tampering, velocity, bot.
+                A browser can recover its <code>visitorId</code> after a cookie wipe.
+                With cross-browser matching enabled, two visitors can also share a
+                <code>deviceId</code>. Compare the simulated visits below, then try wiping your own token.
               </p>
               <p class="section__note" role="note">
                 <span class="section__note-label">Demo server</span>
@@ -268,13 +267,55 @@
             </div>
           </header>
 
+          <section class="device-card comparison" id="cross-browser" aria-labelledby="comparison-title">
+            <div class="comparison__head">
+              <div>
+                <span class="device-card__label">Simulation · live engine</span>
+                <h3 id="comparison-title">Chrome → Safari</h3>
+              </div>
+              <div id="comparison-mode" role="group" aria-label="Simulated Safari visit">
+                <button type="button" value="same" aria-pressed="true">Same Mac</button>
+                <button type="button" value="weak" aria-pressed="false">Limited signals</button>
+                <button type="button" value="different" aria-pressed="false">Different Mac</button>
+              </div>
+            </div>
+            <div class="comparison__stage" id="comparison-stage">
+              <div class="comparison__rows" id="comparison-rows"></div>
+              <div class="comparison__dial" aria-hidden="true">
+                <svg viewBox="0 0 120 120">
+                  <circle cx="60" cy="60" r="57" stroke-dasharray="1 4" />
+                  <circle cx="60" cy="60" r="49" />
+                  <circle id="comparison-arc" cx="60" cy="60" r="49" pathLength="100" />
+                </svg>
+                <strong id="comparison-score">–</strong>
+                <span>Confidence</span>
+              </div>
+              <div class="comparison__verdict" role="status">
+                <strong id="comparison-result">Comparing visits…</strong>
+                <span id="comparison-reason"></span>
+              </div>
+            </div>
+            <div class="comparison__head">
+              <strong>What matches across browsers?</strong>
+              <div id="comparison-inputs" role="group" aria-label="Matching signals">
+                <button type="button" value="fonts" aria-pressed="true">Fonts</button>
+                <button type="button" value="screen" aria-pressed="true">Screen</button>
+                <button type="button" value="network" aria-pressed="true">IP address</button>
+              </div>
+            </div>
+            <span class="device-card__meta">Toggle a signal to rerun the match. These simulated visits use a temporary database. Real browsers need a shared backend.</span>
+          </section>
+
           <div class="device-grid">
             <div class="device-card">
+              <span class="device-card__label">Your device ID</span>
+              <strong class="device-card__id" id="device-id">identifying…</strong>
+              <span class="device-card__meta" id="device-group-confidence"></span>
               <span class="device-card__label">Your visitor ID</span>
               <strong class="device-card__id" id="device-visitor-id">identifying…</strong>
               <span class="device-card__meta" id="device-match">Running the identification engine</span>
               <dl class="device-card__stats">
-                <div><dt>Confidence</dt><dd id="device-confidence">–</dd></div>
+                <div><dt>Visitor confidence</dt><dd id="device-confidence">–</dd></div>
                 <div><dt>Visits</dt><dd id="device-visits">–</dd></div>
                 <div><dt>Matched by</dt><dd id="device-matched-by">–</dd></div>
                 <div><dt>Suspect score</dt><dd id="device-suspect">–</dd></div>
