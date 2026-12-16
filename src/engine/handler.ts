@@ -24,8 +24,30 @@ export interface IdentifyHandlerOptions {
   tlsFingerprintHeader?: string;
   /** Header your edge sets with a crawler verification verdict (`verified`/`spoofed`/`unverified`). */
   crawlerVerificationHeader?: string;
-  /** Extra response fields for the browser. By default only ids and confidence are returned. */
+  /** Extra response fields for the browser. Decision reasons stay server-side by default. */
   exposeToClient?: (event: IdentificationEvent) => Record<string, unknown>;
+}
+
+async function readBody(request: Request): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 function json(status: number, body: unknown): Response {
@@ -97,8 +119,8 @@ export function createIdentifyHandler(
       return json(405, { error: "method_not_allowed" });
     }
 
-    const text = await request.text();
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
+    const text = await readBody(request);
+    if (text === null) {
       return json(413, { error: "payload_too_large" });
     }
 

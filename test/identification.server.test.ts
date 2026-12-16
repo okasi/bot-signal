@@ -384,9 +384,30 @@ describe("createIdentifyHandler", () => {
     expect(((await response.json()) as { suspectScore: number }).suspectScore).toBe(0);
   });
 
+  it("accepts exactly 64 KiB and cancels an oversized stream before EOF", async () => {
+    const handler = createIdentifyHandler(intel(), { getClientIp: () => undefined });
+    const data = JSON.stringify({ payload: payload() });
+    expect((await handler(post(data.padEnd(65536)))).status).toBe(200);
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("é".repeat(32768)));
+        controller.enqueue(new Uint8Array(1));
+      },
+      cancel,
+    });
+    const request = new Request("http://localhost", {
+      method: "POST", body, duplex: "half",
+    } as RequestInit);
+    expect((await handler(request)).status).toBe(413);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  });
+
   it("rejects bad requests", async () => {
     const handler = createIdentifyHandler(intel(), { getClientIp: () => undefined });
     expect((await handler(new Request("http://localhost", { method: "GET" }))).status).toBe(405);
+    expect((await handler(new Request("http://localhost", { method: "POST" }))).status).toBe(400);
     expect((await handler(post("x".repeat(70_000)))).status).toBe(413);
     expect((await handler(post("{"))).status).toBe(400);
     expect((await handler(post("null"))).status).toBe(400);

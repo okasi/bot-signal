@@ -41,8 +41,10 @@ export function resolvePolicy(
   action: string,
   overrides: Partial<Record<string, Partial<DecisionPolicy>>> = {},
 ): DecisionPolicy {
-  const base = DEFAULT_POLICIES[action as ProtectedAction] ?? DEFAULT_POLICIES.default;
-  return { ...base, ...overrides[action] };
+  const base = Object.prototype.hasOwnProperty.call(DEFAULT_POLICIES, action)
+    ? DEFAULT_POLICIES[action as ProtectedAction]
+    : DEFAULT_POLICIES.default;
+  return { ...base, ...(Object.prototype.hasOwnProperty.call(overrides, action) ? overrides[action] : {}) };
 }
 
 /** Harder challenges for riskier visitors: 16 bits (≈ instant) up to 22 bits (~1–3 s). */

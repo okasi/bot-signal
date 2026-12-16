@@ -88,6 +88,8 @@ describe("decide", () => {
   });
 
   it("resolves policies and difficulty", () => {
+    expect(resolvePolicy("constructor")).toEqual(DEFAULT_POLICIES.default);
+    expect(resolvePolicy("__proto__")).toEqual(DEFAULT_POLICIES.default);
     expect(resolvePolicy("unknown-action")).toEqual(DEFAULT_POLICIES.default);
     expect(resolvePolicy("signup", { signup: { challengeAt: 5 } }).challengeAt).toBe(5);
     expect(challengeDifficulty(0)).toBe(16);
