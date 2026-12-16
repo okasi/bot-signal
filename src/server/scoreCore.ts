@@ -17,6 +17,8 @@ import {
 } from "./tls.js";
 import type { TlsFingerprintEntry } from "./tls.js";
 
+export const DEFAULT_SERVER_THRESHOLD = 0.5;
+
 /**
  * Combines triggered signal weights into one score:
  * `1 - Π(1 - weightᵢ)` — independent-probability union, so extra signals
@@ -186,7 +188,7 @@ export function detectServerClient(
   context: ServerClientContext,
   options: ServerDetectorOptions = {},
 ): ServerClientResult {
-  const scoreThreshold = options.scoreThreshold ?? 0.5;
+  const scoreThreshold = options.scoreThreshold ?? DEFAULT_SERVER_THRESHOLD;
   const signals = buildServerSignals(context, options);
   const suspicionScore = aggregateServerSuspicionScore(signals);
   const confidence = resolveServerConfidence(signals, suspicionScore);

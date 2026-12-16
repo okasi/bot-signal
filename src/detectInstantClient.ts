@@ -653,11 +653,5 @@ export {
   checkSpeechVoices,
   checkWorkerConsistency,
 } from "./asyncChecks.js";
-export type { WorkerChecks } from "./asyncChecks.js";
-export type {
-  AutomationAssessment,
-  AutomationConfidence,
-  AutomationKind,
-} from "./automation.js";
 export { isBotUserAgent } from "./userAgent.js";
 export { checkShaderF16Support, isChromiumBrowser } from "./webgpu.js";

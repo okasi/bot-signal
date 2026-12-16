@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestServer, type TestServer } from "../helpers/test-server.js";
+import { detectServerClient } from "../../src/edge.js";
 import type { InstantClientAsyncResult, InstantClientResult } from "../../src/types.js";
 
 interface PageDetection {
@@ -116,6 +117,8 @@ describe("actual Playwright Chromium detection in page scripts", () => {
         path: fileURLToPath(new URL("../../dist/edge.js", import.meta.url)),
         contentType: "text/javascript",
       }));
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
       await page.goto(`${server.baseUrl}/docs/index.html`);
       await page.locator("#instant-banner.banner--bad").waitFor();
       expect(await page.locator("#hero-verdict-text").textContent()).toBe("Automation suspected");
@@ -139,6 +142,20 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       await page.locator("#device-log li").nth(2).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).not.toBe(firstId);
 
+      for (const preset of ["curl-aws", "stealth-vpn", "relay", "clean"]) {
+        await page.selectOption("#preset-select", preset);
+        const shown = JSON.parse(await page.locator("#server-json").innerText());
+        const expected = detectServerClient(shown.context);
+        expect(shown.suspicionScore).toBeCloseTo(expected.suspicionScore);
+        expect(shown.isLegitClient).toBe(expected.isLegitClient);
+        expect(shown.signals.map((s: { id: string }) => s.id))
+          .toEqual(expected.signals.filter(s => s.triggered).map(s => s.id));
+      }
+      await page.locator("#toggle-crawler-identity-spoofed button").click();
+      expect(await page.locator("#preset-select").inputValue()).toBe("custom");
+      expect(await page.locator("#server-score-value").innerText()).toBe("0.950");
+      await page.locator('[data-filter="flagged"]').click();
+
       for (const [action, scenario, outcome] of [
         ["signup", "farm", "challenged"],
         ["signup", "clean", "allowed"],
@@ -158,6 +175,8 @@ describe("actual Playwright Chromium detection in page scripts", () => {
         if (outcome !== "blocked") expect(timeline).toContain("reason: replayed");
         if (outcome === "challenged") expect(timeline).toContain("Server verified the proof-of-work");
       }
+      expect(await page.locator('[data-filter="flagged"]').getAttribute("class")).toContain("chip--on");
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
       await browser.close();

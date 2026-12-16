@@ -26,7 +26,6 @@ fs.copyFileSync(browserBundle, siteBundle);
 fs.copyFileSync(edgeBundle, siteEdgeBundle);
 
 const indexPath = path.join(publishDir, "index.html");
-const appPath = path.join(publishDir, "app.js");
 
 fs.writeFileSync(
   indexPath,
@@ -37,13 +36,12 @@ fs.writeFileSync(
   "utf-8",
 );
 
-fs.writeFileSync(
-  appPath,
-  fs
-    .readFileSync(appPath, "utf-8")
-    .replace("./browser.js", `./browser.js?v=${assetVersion}`)
-    .replace("./edge.js", `./edge.js?v=${assetVersion}`),
-  "utf-8",
-);
+// Stamp transitive module imports too, so releases never mix cached demo code.
+for (const name of fs.readdirSync(docsDir)) {
+  if (!name.endsWith(".js")) continue;
+  const file = path.join(publishDir, name);
+  const source = fs.readFileSync(file, "utf-8");
+  fs.writeFileSync(file, source.replace(/"(\.\/[\w-]+\.js)"/g, `"$1?v=${assetVersion}"`));
+}
 
 console.log(`Built ${path.relative(ROOT, publishDir)} with asset version ${assetVersion}`);

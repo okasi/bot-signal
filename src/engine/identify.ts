@@ -39,6 +39,23 @@ import type {
   VisitorStore,
 } from "./types.js";
 
+// Engines sharing one in-memory store must not match and overwrite the same
+// visitor concurrently. Keep detection, hashing and user callbacks outside.
+const pendingWrites = new WeakMap<MemoryVisitorStore, Promise<void>>();
+
+async function withVisitorStore<T>(store: VisitorStore, write: () => Promise<T>): Promise<T> {
+  if (!(store instanceof MemoryVisitorStore)) return write();
+  const previous = pendingWrites.get(store);
+  let release!: () => void;
+  pendingWrites.set(store, new Promise<void>((resolve) => { release = resolve; }));
+  await previous;
+  try {
+    return await write();
+  } finally {
+    release();
+  }
+}
+
 const MINUTE = 60_000;
 const WINDOWS: Array<[keyof VelocityWindow, number]> = [
   ["5m", 5 * MINUTE],
@@ -293,13 +310,15 @@ export function createDeviceIntelligence(
     return signToken(tokenSecret, { ...claims, expiresAt: now() + tokenTtlMs, nonce: randomId(9) });
   }
 
-  async function identify(input: IdentifyInput): Promise<IdentifyResult> {
-    const payload = parseDevicePayload(input.payload);
+  async function recordVisit(
+    input: IdentifyInput,
+    payload: DeviceSignalsPayload,
+    digests: ComponentDigests,
+    server: ServerClientResult,
+  ) {
     const timestamp = now();
-    const digests = await digestComponents(payload.components, options.salt);
     const match = await findMatch(store, payload, digests, matchThreshold, tokenThreshold);
 
-    const server = await detectServer(mergeRequestContext(input.request, payload));
     const ip = server.context.clientIp ?? null;
     const country = server.context.ipCountry ?? null;
     const linkedId = input.linkedId ?? null;
@@ -386,6 +405,17 @@ export function createDeviceIntelligence(
 
     await store.saveVisitor(record);
     await store.addEvent(event);
+    return { event, storageToken };
+  }
+
+  async function identify(input: IdentifyInput): Promise<IdentifyResult> {
+    const payload = parseDevicePayload(input.payload);
+    const digests = await digestComponents(payload.components, options.salt);
+    const server = await detectServer(mergeRequestContext(input.request, payload));
+    const { event, storageToken } = await withVisitorStore(store, () =>
+      recordVisit(input, payload, digests, server),
+    );
+    const { timestamp, visitorId } = event;
     await options.onEvent?.(event);
 
     const action = input.action ?? "default";

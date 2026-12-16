@@ -102,7 +102,7 @@
   "scripts": {
     "build": "tsup",
     "build:site": "npm run build && tsx scripts/build-site.ts",
-    "check": "npm run typecheck && npm run test:coverage && npm run test:patchright && npm run test:playwright && npm run build && npm run lint:package",
+    "check": "npm run typecheck && npm run lint:deadcode && npm run test:coverage && npm run test:patchright && npm run test:playwright && npm run build && npm run lint:package",
     "dev": "tsup --watch",
     "lint:package": "publint --strict && attw --pack . --no-emoji",
     "test": "vitest run",
@@ -113,7 +113,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.types-test.json",
     "update:ip-data": "tsx scripts/update-ip-data.ts",
     "prepublishOnly": "npm run typecheck && npm run test:coverage && npm run build && npm run lint:package",
-    "test:playwright": "npm run build && vitest run --config vitest.playwright.config.ts"
+    "test:playwright": "npm run build && vitest run --config vitest.playwright.config.ts",
+    "lint:deadcode": "knip"
   },
   "keywords": [
     "bot-detection",
@@ -158,6 +159,7 @@
     "@types/node": "^22.15.21",
     "@vitest/coverage-v8": "^3.2.6",
     "@webgpu/types": "^0.1.60",
+    "knip": "^6.56.2",
     "patchright": "^1.61.0",
     "playwright": "^1.63.0",
     "publint": "^0.3.21",

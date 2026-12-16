@@ -391,14 +391,22 @@ evidence can recover the same `visitorId`. Device changes can reduce confidence.
 `sealKey` (AES-256-GCM sealed results the browser can forward but cannot read
 or alter; `unsealResult` on the receiving backend).
 
-**Storage.** `MemoryVisitorStore` (default; retention and size limits) suits
-development and single-instance apps. Implement the async `VisitorStore`
-interface for Postgres, Redis or any database when you run several instances;
-`consumeOnce(key, expiresAt)` must be atomic.
+**Storage.** The default `MemoryVisitorStore` is for development and small single-process deployments. Restarting the process clears its history and replay protection. Engines sharing the same store serialize matching and visit updates.
+
+| Store option | Default | What expires or gets evicted |
+|---|---|---|
+| `retentionMs` | 30 days | Events older than the window |
+| `visitorRetentionMs` | Same as `retentionMs` | Visitor records and matching keys after inactivity |
+| `maxEvents` | 100,000 | Oldest events first |
+| `maxVisitors` | 100,000 | Least recently seen visitors first |
+
+Pass a configured store to `createDeviceIntelligence({ salt, store })`. Cleanup happens on access. After visitor eviction a device can receive a new ID, even if its old events still exist. Event retention is independent. Use `deleteVisitor` to remove both. Replay keys remain until their own deadlines.
+
+For multiple instances, implement the async `VisitorStore` interface with shared persistence. Coordinate concurrent visitor updates in your backend and implement `consumeOnce(key, expiresAt)` atomically.
 
 **Edge runtimes.** `bot-signal/edge` exports the same `createDeviceIntelligence`
 and `createIdentifyHandler`, built on WebCrypto with no Node built-ins. It
-scores requests with the portable `detectServerClient` (User-Agent, headers,
+exports `aggregateServerSuspicionScore` and `DEFAULT_SERVER_THRESHOLD` for custom signal combinations. It scores requests with the portable `detectServerClient` (User-Agent, headers,
 client hints, TLS hash you pass in) instead of the bundled GeoIP and IP lists;
 pass your own `detectServer` to add them. All crypto APIs
 (`identify`, `verifyChallenge`, `verifyToken`, `sealResult`, `unsealResult`,
@@ -878,7 +886,8 @@ npm run test:patchright           # real Chromium via patchright
 npm run test:playwright           # actual Playwright, headed + headless Chromium
 npm run build
 npm run lint:package              # publint + Are The Types Wrong
-npm run check                     # typecheck + coverage + both browser suites + build + package lint
+npm run lint:deadcode             # Knip checks unused files, exports and dependencies
+npm run check                     # typecheck + Knip + coverage + both browser suites + build + package lint
 npm run build:site                # generate the GitHub Pages artifact in .pages/
 ```
 

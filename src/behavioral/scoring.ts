@@ -67,7 +67,7 @@ export function resolveConfidence(
  * Counts how many events in the samples were not trusted (script-generated).
  * @internal
  */
-export function countSyntheticEvents(samples: BehavioralSamples): number {
+function countSyntheticEvents(samples: BehavioralSamples): number {
   return [
     ...samples.mouseMoves,
     ...samples.scrolls,

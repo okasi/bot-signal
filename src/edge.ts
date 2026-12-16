@@ -6,7 +6,7 @@
  */
 export { createDeviceIntelligence } from "./engine/identify.js";
 export * from "./engine/index.js";
-export { detectServerClient } from "./server/scoreCore.js";
+export { aggregateServerSuspicionScore, DEFAULT_SERVER_THRESHOLD, detectServerClient } from "./server/scoreCore.js";
 export type {
   ServerClientContext,
   ServerClientResult,
