@@ -135,6 +135,29 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       await page.getByRole("button", { name: "Wipe cookie & token, re-identify" }).click();
       await page.locator("#device-log li").nth(1).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).toBe(firstId);
+      await page.locator("#device-forget").click();
+      await page.locator("#device-log li").nth(2).waitFor();
+      expect(await page.locator("#device-visitor-id").textContent()).not.toBe(firstId);
+
+      for (const [action, scenario, outcome] of [
+        ["signup", "farm", "challenged"],
+        ["signup", "clean", "allowed"],
+        ["signup", "grey", "challenged"],
+        ["content", "grey", "allowed"],
+        ["api", "bot", "blocked"],
+        ["checkout", "clean", "allowed"],
+        ["login", "clean", "allowed"],
+      ] as const) {
+        await page.selectOption("#protect-action", action);
+        await page.locator(`[data-scenario="${scenario}"]`).click();
+        expect(await page.locator("#protect-code").textContent()).toContain(JSON.stringify(action));
+        await page.locator("#protect-submit").click();
+        await page.locator("#protect-submit:enabled").waitFor();
+        expect(await page.locator("#protect-banner-pill").textContent()).toBe(outcome);
+        const timeline = await page.locator("#protect-timeline").innerText();
+        if (outcome !== "blocked") expect(timeline).toContain("reason: replayed");
+        if (outcome === "challenged") expect(timeline).toContain("Server verified the proof-of-work");
+      }
     } finally {
       await context.close();
       await browser.close();

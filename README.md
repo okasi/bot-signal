@@ -6,7 +6,7 @@
 
 **Self-hosted device intelligence and bot protection for JavaScript — an open-source alternative to Fingerprint and a drop-in replacement for CAPTCHAs.**
 
-`bot-signal` gives every visitor a persistent `visitorId` that survives cookie wipes,
+`bot-signal` can match returning devices to a `visitorId` after cookies are cleared,
 decides **allow / challenge / block** per action, and lets real people through with an
 invisible proof-of-work instead of a puzzle. Under the hood it scores three
 independent detection layers: **instant** browser checks (automation artifacts, native tampering,
@@ -31,7 +31,11 @@ service, no data leaves your infrastructure.
 
 Most bot-detection snippets are copy-pasted checks that rot quickly. The `bot-signal` package gives you a maintained, typed, testable toolkit that covers the full stack:
 
-**[Live demo](https://okasi.github.io/bot-signal/)** — see your own visitor ID survive a cookie wipe, submit a CAPTCHA-free signup as a human, an account farm and a script, and run every detection check against your browser.
+**[Try the live demo](https://okasi.github.io/bot-signal/)**
+
+- [Device ID](https://okasi.github.io/bot-signal/#device) lets you compare a repeat visit, clearing the first-party token, and deleting the visitor. The demo keeps its matching database in localStorage. Clearing all site data removes it too.
+- [Protection](https://okasi.github.io/bot-signal/#protect) runs the edge engine in your tab. Try **Low risk**, **Incognito + spoofed canvas**, and **Headless script** on signup to see allow, challenge, and block. Switch to content to compare policies. Simulations use separate in-memory stores.
+- **You** uses real browser signals. The static site has no server-side IP reputation lookup. No account is created.
 
 | Layer | Runs where | Catches |
 |-------|------------|---------|
@@ -259,12 +263,17 @@ signed proof-of-work, or **block**. Real people never see a puzzle.
 // browser
 import { protect } from "bot-signal/browser";
 
-const { token, decision } = await protect(window, {
+const { token } = await protect(window, {
   endpoint: "/api/bot-signal",
   action: "signup",        // signup | login | checkout | content | api | your own
   linkedId: email,         // optional: powers multi-accounting velocity
 });
-await fetch("/signup", { method: "POST", body: JSON.stringify({ email, token }) });
+if (!token) throw new Error("Request blocked");
+await fetch("/signup", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email, token }),
+});
 ```
 
 ```ts
@@ -278,13 +287,17 @@ export const intel = createDeviceIntelligence({
 // serves /api/bot-signal, including challenge solutions; use a header your own proxy sets
 export const POST = createIdentifyHandler(intel, { trustProxyHeader: "x-forwarded-for" });
 
-// in /signup
-const check = await intel.verifyToken(body.token, { action: "signup" });
-if (!check.valid) return new Response(null, { status: 403 }); // forged, expired, wrong action or replayed
-check.claims.visitorId;       // who
-check.claims.challengePassed; // whether they had to prove work
-check.event?.smartSignals;    // full event for your own rules
+// Call this from the separate /signup route with the same engine and store.
+export async function signup(request: Request) {
+  const body = await request.json();
+  const check = await intel.verifyToken(body.token, { action: "signup" });
+  if (!check.valid) return new Response(null, { status: 403 });
+  // Apply your signup rules here. check.event can be null after erasure.
+  return Response.json({ visitorId: check.claims.visitorId, challengePassed: check.claims.challengePassed });
+}
 ```
+
+Use a private, stable deployment salt. Trust `x-forwarded-for` only if your proxy overwrites it. Verify the expected action on the server before doing any work. The token identifies an event and action, not an authenticated user or a verified email.
 
 The Fetch handler limits JSON request bodies to 64 KiB, including streamed requests.
 
@@ -323,7 +336,7 @@ when you run several instances, so tokens and challenges stay single-use.
 
 | Problem | Pattern |
 |---|---|
-| Signup abuse, multi-accounting, promo farming | `protect({ action: "signup", linkedId: email })`, then check `velocity.distinctLinkedId` |
+| Signup abuse, multi-accounting, promo farming | `protect(window, { endpoint, action: "signup", linkedId: email })`, then check `velocity.distinctLinkedId` |
 | Credential stuffing, account takeover | `identify({ action: "login", linkedId })`; step up when `searchEvents({ linkedId })` has never seen this `visitorId` |
 | Checkout and payment fraud | `verifyToken(token, { action: "checkout" })`; route `tampering`, `vpn` or high `suspectScore` to 3-D Secure |
 | Scraping and content theft | `bot-signal/edge` middleware with `action: "content"`; verified crawlers pass |
@@ -351,18 +364,16 @@ export const POST = createIdentifyHandler(intel, { trustProxyHeader: "x-forwarde
 
 // later, in your signup/login/checkout handler: decide on the server, never in the browser
 const event = await intel.getEvent(eventIdFromClient);
-if (event?.smartSignals.suspectScore >= 50) requireStepUp();
+if (!event || event.smartSignals.suspectScore >= 50) requireStepUp();
 ```
 
 **How identification works.** The browser collects 18 components (canvas and
 audio rendering, WebGL, fonts, math precision, screen, locale, hardware…)
 and hashes the high-entropy ones. The server re-keys every component with
 your secret `salt` (HMAC-SHA-256) and matches it against known visitors with
-weighted similarity, so a browser update, new font or second monitor does
-not create a new visitor. A first-party token (localStorage + cookie) gives an
-exact match when present; when it is cleared, the fingerprint recovers the
-same `visitorId`. A copied token cannot take over another device's identity:
-the device must still roughly match.
+weighted similarity. A first-party token (localStorage + cookie) helps match
+visits when the components also agree. After token deletion, enough shared
+evidence can recover the same `visitorId`. Device changes can reduce confidence.
 
 **Event fields**
 
@@ -677,7 +688,7 @@ legitimate embedded browsers.
 
 ## API
 
-All APIs are exported from the `bot-signal` package:
+Use the entry point for your runtime. Browser bundlers resolve the root import to the browser build.
 
 ```ts
 // Browser (also available from the root import)
@@ -691,6 +702,7 @@ import {
   analyzeBehavioralSamples,
   isAutomationArtifacts,
   isSoftwareRenderer,
+  collectDeviceSignals, identify, protect, solveChallenge,
   VERSION,
 } from "bot-signal/browser";
 
@@ -707,7 +719,9 @@ import {
   isTlsUserAgentMismatch,
   isValidJa3Hash,
   KNOWN_SUSPICIOUS_TLS_FINGERPRINTS,
-  VERSION,
+  createDeviceIntelligence, createIdentifyHandler, MemoryVisitorStore,
+  decide, resolvePolicy, DEFAULT_POLICIES, sealResult, unsealResult,
+  VERSION as serverVersion,
 } from "bot-signal/server";
 ```
 
@@ -877,39 +891,13 @@ CI also runs this suite on Windows. The demo's **Copy detection details** button
 copies the library version, browser identity, and current result for reporting
 false negatives; share it together with your automation launch configuration.
 
-Live demo: https://okasi.github.io/bot-signal/ (deployed from `.pages/` on push to `main`).
+Live demo: https://okasi.github.io/bot-signal/ (deployed from `.pages/` after a successful release from `main`).
 
 **GitHub Pages setup (one time):** Settings → Pages → Build and deployment → **GitHub Actions**.
 
 ### Publish to npm
 
-npm package: **`bot-signal`** — use `isHuman()` for the simple case, or the full `detect*` / `create*` APIs for advanced signals and scoring.
-
-#### Step 1 — First publish (once, from your computer)
-
-```bash
-git clone https://github.com/okasi/bot-signal.git
-cd bot-signal
-npm install
-npm run check
-npm login
-npm publish --access public
-```
-
-#### Step 2 — Enable Trusted Publishing (for GitHub Actions)
-
-1. https://www.npmjs.com/package/bot-signal → **Settings** → **Trusted publishing**
-2. **GitHub Actions** → user `okasi`, repo `bot-signal`, workflow `publish.yml`
-3. Save
-
-#### Step 3 — Future releases via Actions
-
-```bash
-npm version patch
-git push origin main --follow-tags
-```
-
-Or re-run **Actions → Publish npm → Run workflow**.
+Push tested changes to `main`. GitHub Actions bumps the patch version, tests the package, creates the release commit and tag, and publishes through npm Trusted Publishing. Changed IP lists trigger the same release process on Mondays, Wednesdays, and Fridays at 04:00 UTC. Verify the published version with `npm view bot-signal version`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local development and pull request checks,
 [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [AGENTS.md](AGENTS.md)
