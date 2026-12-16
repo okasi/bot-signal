@@ -252,7 +252,6 @@ export async function runMainWorldInstantDetectionAsync(
 }
 
 export type BehavioralScenario =
-  | "idle"
   | "linear-mouse"
   | "teleport-mouse"
   | "linear-scroll"
@@ -280,14 +279,17 @@ export async function runBehavioralScenario(
   observationMs?: number;
 }> {
   return page.evaluate(
-    async ({ activeScenario, durationMs, threshold }) => {
+    ({ activeScenario, durationMs, threshold }) => {
       const detection = window.__detection;
       const detector = detection.createBehavioralClientDetector({
         context: window,
         scoreThreshold: threshold,
       });
 
-      const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      // Synthetic events are synchronous. Keep their timestamps independent
+      // of scheduler jitter in the isolated browser context.
+      let now = Date.now();
+      const advance = (ms: number) => { now += ms; };
 
       const dispatchMouseMove = (x: number, y: number) => {
         window.dispatchEvent(
@@ -310,87 +312,75 @@ export async function runBehavioralScenario(
         );
       };
 
-      detector.start();
-
-      switch (activeScenario) {
-        case "linear-mouse":
-          for (let step = 1; step <= 12; step += 1) {
-            dispatchMouseMove(step * 40, step * 20);
-            await sleep(16);
+      const originalNow = Date.now;
+      Date.now = () => now;
+      try {
+        detector.start();
+        switch (activeScenario) {
+          case "linear-mouse":
+          case "linear-scroll":
+          case "linear-typing":
+          case "robotic-combo": {
+            const combo = activeScenario === "robotic-combo";
+            if (combo || activeScenario === "linear-mouse") {
+              for (let step = 1; step <= 12; step += 1) {
+                dispatchMouseMove(step * 40, step * 20);
+                advance(16);
+              }
+            }
+            if (combo || activeScenario === "linear-scroll") {
+              for (let step = 0; step < 6; step += 1) {
+                dispatchWheel(120);
+                advance(100);
+              }
+            }
+            if (combo || activeScenario === "linear-typing") {
+              for (const _char of "automated-input") {
+                dispatchKeyDown();
+                advance(50);
+              }
+            }
+            if (combo) dispatchClick(120, 80);
+            break;
           }
-          break;
-        case "teleport-mouse":
-          dispatchMouseMove(10, 10);
-          await sleep(5);
-          dispatchMouseMove(900, 500);
-          break;
-        case "linear-scroll":
-          for (let step = 0; step < 6; step += 1) {
-            dispatchWheel(120);
-            await sleep(100);
+          case "teleport-mouse":
+            dispatchMouseMove(10, 10);
+            advance(5);
+            dispatchMouseMove(900, 500);
+            break;
+          case "click-without-mouse":
+          case "synthetic-click":
+            dispatchClick(120, 80);
+            break;
+          case "organic-combo": {
+            const mousePoints = [
+              [12, 8, 64], [34, 19, 127], [61, 41, 79], [95, 58, 106],
+              [130, 71, 68], [178, 89, 134], [220, 96, 95],
+            ] as const;
+            for (const [x, y, delay] of mousePoints) {
+              dispatchMouseMove(x, y);
+              advance(delay);
+            }
+            for (const [delta, delay] of [[120, 161], [84, 214], [210, 126], [36, 235], [160, 176], [52, 141]]) {
+              dispatchWheel(delta);
+              advance(delay);
+            }
+            for (const delay of [110, 178, 84, 146, 192, 101, 156, 95, 185, 115, 139]) {
+              dispatchKeyDown();
+              advance(delay);
+            }
+            break;
           }
-          break;
-        case "linear-typing":
-          for (const _char of "automated-input") {
-            dispatchKeyDown();
-            await sleep(50);
+          default: {
+            const neverScenario: never = activeScenario;
+            throw new Error(`Unknown scenario: ${neverScenario}`);
           }
-          break;
-        case "click-without-mouse":
-          dispatchClick(120, 80);
-          break;
-        case "synthetic-click":
-          dispatchClick(120, 80);
-          break;
-        case "robotic-combo":
-          for (let step = 1; step <= 12; step += 1) {
-            dispatchMouseMove(step * 40, step * 20);
-            await sleep(16);
-          }
-          for (let step = 0; step < 6; step += 1) {
-            dispatchWheel(120);
-            await sleep(100);
-          }
-          for (const _char of "automated-input") {
-            dispatchKeyDown();
-            await sleep(50);
-          }
-          dispatchClick(120, 80);
-          break;
-        case "organic-combo": {
-          const mousePoints = [
-            [12, 8],
-            [34, 19],
-            [61, 41],
-            [95, 58],
-            [130, 71],
-            [178, 89],
-            [220, 96],
-          ] as const;
-          for (const [x, y] of mousePoints) {
-            dispatchMouseMove(x, y);
-            await sleep(60 + Math.floor(Math.random() * 80));
-          }
-          for (const delta of [120, 84, 210, 36, 160, 52]) {
-            dispatchWheel(delta);
-            await sleep(120 + Math.floor(Math.random() * 120));
-          }
-          for (const _char of "hello world") {
-            dispatchKeyDown();
-            await sleep(80 + Math.floor(Math.random() * 120));
-          }
-          break;
         }
-        case "idle":
-          break;
-        default: {
-          const neverScenario: never = activeScenario;
-          throw new Error(`Unknown scenario: ${neverScenario}`);
-        }
+        advance(durationMs);
+        detector.stop();
+      } finally {
+        Date.now = originalNow;
       }
-
-      await sleep(durationMs);
-      detector.stop();
       const result = detector.getResult();
 
       return {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as edge from "../src/edge.js";
 import {
   challengeDifficulty,
@@ -16,11 +16,29 @@ import {
   type IdentificationEvent,
   type SmartSignals,
 } from "../src/server.js";
+import * as engineCrypto from "../src/engine/crypto.js";
 import { fromBase64, safeEqual } from "../src/engine/crypto.js";
 import { solveChallenge } from "../src/identification/challenge.js";
 import { createHash } from "node:crypto";
 import { leadingZeroBits, sha256Hex, sha256Words } from "../src/identification/sha256.js";
 import { DEVICE_COMPONENT_NAMES, type DeviceComponents, type DeviceSignalsPayload } from "../src/identification/types.js";
+
+// Keep proof-of-work duration reproducible while exercising real signing and hashing.
+beforeEach(() => {
+  let sequence = 0;
+  const randomId = engineCrypto.randomId;
+  const spy = vi.spyOn(engineCrypto, "randomId").mockImplementation((bytes) =>
+    bytes === 16 ? `test-challenge-${sequence++}` : randomId(bytes),
+  );
+  return () => spy.mockRestore();
+});
+
+function invalidNonce(challenge: Challenge): number {
+  let nonce = 0;
+  // All supported difficulties require at least one full zero byte.
+  while (createHash("sha256").update(challenge.salt + nonce).digest()[0] === 0) nonce++;
+  return nonce;
+}
 
 const SALT = "protect-salt-protect-salt-protect-salt-01";
 const CHROME_UA =
@@ -161,10 +179,7 @@ describe("challenges and tokens", () => {
     expect((await intel.verifyChallenge({ challenge: { ...challenge, salt: "x".repeat(65) }, nonce: 1 })).reason).toBe("malformed");
     expect((await intel.verifyChallenge({ challenge: { ...challenge, difficulty: 1 }, nonce: solved.nonce })).reason).toBe("bad-signature");
 
-    // solveChallenge returns the first valid nonce, so the next failing nonce is found by scanning upward.
-    let wrong = solved.nonce + 1;
-    while (leadingZeroBits(sha256Words(`${challenge!.salt}${wrong}`)) >= challenge!.difficulty) wrong += 1;
-    expect((await intel.verifyChallenge({ challenge, nonce: wrong })).reason).toBe("wrong-solution");
+    expect((await intel.verifyChallenge({ challenge, nonce: invalidNonce(challenge!) })).reason).toBe("wrong-solution");
 
     await store.deleteVisitor(stored.visitorId);
     const orphan = await intel.verifyChallenge({ challenge, nonce: solved.nonce });
@@ -181,8 +196,7 @@ describe("challenges and tokens", () => {
     const challenge = await createChallenge(secret, { eventId: "e", action: "a", difficulty: 24, ttlMs: 1000, now: 0 });
     expect(challenge.difficulty).toBe(24);
     expect((await createChallenge(secret, { eventId: "e", action: "a", difficulty: 1, ttlMs: 1, now: 0 })).difficulty).toBe(12);
-    // A 24-bit target is effectively never met by nonce 0; a valid signature still fails on work.
-    const result = await checkChallengeSolution(secret, { challenge, nonce: 0 }, 0);
+    const result = await checkChallengeSolution(secret, { challenge, nonce: invalidNonce(challenge) }, 0);
     expect(result).toEqual({ ok: false, reason: "wrong-solution" });
     expect(await checkChallengeSolution(secret, { challenge: { ...challenge, algorithm: "md5" }, nonce: 0 }, 0)).toEqual({ ok: false, reason: "malformed" });
   });

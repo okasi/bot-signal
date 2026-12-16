@@ -105,8 +105,8 @@ describe("patchright behavioral detection — automated interaction patterns", (
     const { context, page } = await openHarnessPage(browser, server.baseUrl);
     const result = await runBehavioralScenario(page, "linear-mouse", 500);
 
-    expect(result.sampleCounts?.mouseMoves).toBeGreaterThan(0);
-    expect(result.observationMs).toBeGreaterThan(0);
+    expect(result.sampleCounts?.mouseMoves).toBe(12);
+    expect(result.observationMs).toBe(12 * 16 + 500);
 
     await context.close();
   });
@@ -121,6 +121,7 @@ describe("patchright behavioral detection — automated interaction patterns", (
         const samples = [];
         window.__botSignalCoordinateSamples = samples;
         window.addEventListener("mousemove", (event) => {
+          document.documentElement.dataset.lastMove = [event.clientX, event.clientY].join(",");
           samples.push({
             pageX: event.pageX,
             pageY: event.pageY,
@@ -138,8 +139,10 @@ describe("patchright behavioral detection — automated interaction patterns", (
       runner.remove();
     });
 
-    await page.mouse.move(100, 120);
-    await page.mouse.move(240, 260);
+    for (const [x, y] of [[100, 120], [240, 260]]) {
+      await page.mouse.move(x, y);
+      await page.locator(`html[data-last-move="${x},${y}"]`).waitFor({ state: "attached" });
+    }
 
     const attribute = "data-cdp-coordinate-result";
     await page.evaluate((resultAttribute) => {
