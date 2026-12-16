@@ -77,7 +77,7 @@ test/                         # vitest unit + patchright and playwright browser 
   playwright/                   # actual Playwright, headed/headless, page-owned detection
 .github/workflows/
   ci.yml                      # typecheck + unit + both browser suites + build (Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0)
-  pages.yml                   # build .pages/ and deploy via GitHub Pages Actions
+  pages.yml                   # deploy .pages/ from main after Publish npm succeeds
   publish.yml                 # publish to npm on v* tags
   update-ip-data.yml          # blocklist refresh on Mon/Wed/Fri
 ```
@@ -241,7 +241,7 @@ server 0.5.
 ## Package publishing
 
 `package.json` `files`: `["dist", "data"]`  
-Exports: `.` (browser condition → `dist/browser.*`), `./browser`, `./server`,
+Exports: `.` (browser condition → `dist/browser.*`), `./browser`, `./server`, `./edge`,
 each with ESM + CJS + split `.d.ts`/`.d.cts`. CDN: `unpkg`/`jsdelivr` point at
 `dist/browser.global.js` (IIFE, global `BotSignal`). Keep `publint` and
 `@arethetypeswrong/cli` green when touching the exports map.

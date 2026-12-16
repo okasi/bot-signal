@@ -1038,40 +1038,42 @@ const SCENARIOS = {
     request: () => ({ userAgent: navigator.userAgent, acceptLanguage: (navigator.languages ?? []).join(",") }),
     mutate: (payload) => payload,
   },
-  grey: {
-    desc: "Your device, but in a private window with an anti-fingerprinting extension that noises the canvas. Suspicious, not proof, so strict actions get an invisible challenge instead of a block.",
-    request: () => ({ userAgent: navigator.userAgent, acceptLanguage: (navigator.languages ?? []).join(",") }),
+  clean: { desc: "Simulated visit with no risk signals. The server issues a single-use token." },
+  grey: { desc: "Simulated private browser with canvas tampering. Try signup for a challenge, then content for a more lenient policy." },
+  farm: { desc: "Simulated device with three prior accounts. Signup checks the number of accounts seen in 24 hours." },
+  bot: { desc: "Simulated Python HTTP client. The server checks its User-Agent and refuses the request." },
+};
+
+async function simulation(key) {
+  const { engine } = await loadDemoServer();
+  const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT });
+  const request = { userAgent: key === "bot" ? "python-requests/2.31.0" : "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15" };
+  const grey = key === "grey";
+  return {
+    intel,
+    request: () => request,
     mutate: (payload) => ({
       ...payload,
+      storageToken: null,
+      detection: { suspicionScore: 0, signals: [], automationKind: "unknown" },
       smartSignals: {
-        ...payload.smartSignals,
-        incognito: true,
-        privacyBrowser: payload.smartSignals.privacyBrowser ?? "brave",
-        tampering: [...new Set([...payload.smartSignals.tampering, "isCanvasNoiseInjected"])],
+        incognito: grey, privacyBrowser: grey ? "brave" : null,
+        virtualMachine: false, virtualMachineEvidence: null,
+        tampering: grey ? ["isCanvasNoiseInjected"] : [],
       },
     }),
-  },
-  farm: {
-    desc: "Your device has already opened three other accounts today. Multi-accounting and promo abuse show up in velocity, even with fresh emails.",
-    request: () => ({ userAgent: navigator.userAgent, acceptLanguage: (navigator.languages ?? []).join(",") }),
-    mutate: (payload) => payload,
-  },
-  bot: {
-    desc: "A Python script replaying the request from a server. The server sees the client for what it is and refuses it. No challenge is wasted on it.",
-    request: () => ({ userAgent: "python-requests/2.31.0" }),
-    mutate: (payload) => payload,
-  },
-};
+  };
+}
 
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
 /** A `fetch` that routes bot-signal requests to the in-tab engine and reports each step. */
-function demoFetch(scenarioKey, onStep = () => {}) {
-  const scenario = SCENARIOS[scenarioKey];
+function demoFetch(scenarioKey, onStep, simulated) {
+  const scenario = simulated ?? SCENARIOS.you;
   return async (_url, init) => {
-    const { intel, persist } = await loadDemoServer();
+    const { intel, persist } = simulated ?? await loadDemoServer();
     const body = JSON.parse(init.body);
     if (body.solution) {
       const verified = await intel.verifyChallenge(body.solution);
@@ -1087,7 +1089,7 @@ function demoFetch(scenarioKey, onStep = () => {}) {
       linkedId: body.linkedId,
       url: body.url,
     });
-    await persist(result.event.visitorId);
+    await persist?.(result.event.visitorId);
     onStep({ type: "identify", result, durationMs: body.payload.durationMs });
     return jsonResponse(200, {
       eventId: result.event.eventId,
@@ -1270,6 +1272,7 @@ function addStep(tone, title, detail) {
 
 function selectScenario(key) {
   protectScenario = key;
+  resetProtection();
   for (const chip of document.querySelectorAll("[data-scenario]")) {
     const on = chip.dataset.scenario === key;
     chip.classList.toggle("chip--on", on);
@@ -1282,12 +1285,21 @@ for (const chip of document.querySelectorAll("[data-scenario]")) {
   chip.addEventListener("click", () => selectScenario(chip.dataset.scenario));
 }
 
-async function seedAccountFarm(action) {
-  const { intel } = await loadDemoServer();
-  const payload = await collectDeviceSignals(window);
+function resetProtection() {
+  const action = $("protect-action").value;
+  $("protect-code-action").textContent = JSON.stringify(action);
+  $("protect-submit").textContent = "Test " + action;
+  $("protect-timeline").replaceChildren();
+  setProtectBanner("pending", "Ready to test " + action, "No real account or request will be created.", "idle");
+}
+
+$("protect-action").addEventListener("change", resetProtection);
+
+async function seedAccountFarm(action, simulated) {
+  const payload = simulated.mutate(await collectDeviceSignals(window));
   const stamp = Date.now().toString(36);
   for (let index = 1; index <= 3; index += 1) {
-    await intel.identify({ payload, request: SCENARIOS.farm.request(), action, linkedId: `farm-${stamp}-${index}@example.com` });
+    await simulated.intel.identify({ payload, request: simulated.request(), action, linkedId: `farm-${stamp}-${index}@example.com` });
   }
 }
 
@@ -1296,13 +1308,15 @@ $("protect-form").addEventListener("submit", async (event) => {
   const submit = $("protect-submit");
   const action = $("protect-action").value;
   const email = $("protect-email").value.trim() || "ada@example.com";
-  submit.disabled = true;
+  const controls = Array.from(submit.form.elements);
+  controls.forEach((control) => (control.disabled = true));
   $("protect-timeline").replaceChildren();
   setProtectBanner("pending", "Checking…", "Identifying the device and asking the server", "working");
 
   try {
+    const simulated = protectScenario === "you" ? null : await simulation(protectScenario);
     if (protectScenario === "farm") {
-      await seedAccountFarm(action);
+      await seedAccountFarm(action, simulated);
       addStep("warn", "Earlier today: 3 signups from this device", "Simulated: farm-…-1, -2, -3 @example.com");
     }
     let identified = null;
@@ -1324,7 +1338,7 @@ $("protect-form").addEventListener("submit", async (event) => {
         if (step.type === "verify") {
           addStep(step.verified.valid ? "good" : "bad", step.verified.valid ? "Server verified the proof-of-work" : "Server rejected the proof-of-work", step.verified.valid ? "Signature, expiry and work checked; challenge marked as used" : step.verified.reason);
         }
-      }),
+      }, simulated),
     });
     const totalMs = Math.round(performance.now() - startedAt);
 
@@ -1337,28 +1351,30 @@ $("protect-form").addEventListener("submit", async (event) => {
       return;
     }
 
-    const { intel } = await loadDemoServer();
+    const { intel } = simulated ?? await loadDemoServer();
     const check = await intel.verifyToken(result.token, { action });
-    addStep(check.valid ? "good" : "bad", "Your signup route verified the token", check.valid ? `valid · visitor ${check.claims.visitorId.slice(0, 10)}… · challengePassed: ${check.claims.challengePassed}` : check.reason);
+    addStep(check.valid ? "good" : "bad", action + " token verification", check.valid ? `valid · visitor ${check.claims.visitorId.slice(0, 10)}… · challengePassed: ${check.claims.challengePassed}` : check.reason);
+    if (!check.valid) throw new Error(check.reason);
     const replay = await intel.verifyToken(result.token, { action });
+    if (replay.valid || replay.reason !== "replayed") throw new Error("Replay check failed");
     addStep("good", "Replaying the same token is refused", `reason: ${replay.reason} (tokens are single-use and expire after 5 minutes)`);
 
     setProtectBanner(
       "ok",
-      result.challenged ? "Account created after an invisible check" : "Account created",
+      action + (result.challenged ? " allowed after a challenge" : " allowed"),
       `${totalMs} ms end to end · no CAPTCHA shown`,
       result.challenged ? "challenged" : "allowed",
     );
   } catch (error) {
     setProtectBanner("bad", "Something went wrong", error.message, "error");
   } finally {
-    submit.disabled = false;
+    controls.forEach((control) => (control.disabled = false));
   }
 });
 
 /* ================================ boot ================================== */
 
-$("footer-ua").textContent = navigator.userAgent;
+$("footer-ua").textContent = "bot-signal " + VERSION + " · " + navigator.userAgent;
 buildServerToggles();
 renderServer();
 sizeCanvas();

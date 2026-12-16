@@ -1,7 +1,9 @@
 name: Deploy GitHub Pages
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Publish npm"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -16,6 +18,8 @@ concurrency:
 
 jobs:
   deploy:
+    # The release commit is pushed by GITHUB_TOKEN and does not trigger push workflows.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

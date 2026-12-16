@@ -6,7 +6,7 @@
     <title>bot-signal — Open-source Fingerprint alternative &amp; CAPTCHA replacement</title>
     <meta
       name="description"
-      content="Self-hosted device intelligence and bot protection for JavaScript. Persistent visitor IDs that survive cookie wipes, headless and automation detection, and an invisible proof-of-work that replaces CAPTCHAs. MIT, no per-call pricing."
+      content="Self-hosted device intelligence and bot protection for JavaScript. Device matching after cookie wipes, headless and automation detection, and an invisible proof-of-work that replaces CAPTCHAs. MIT, no per-call pricing."
     />
     <link rel="canonical" href="https://okasi.github.io/bot-signal/" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -191,11 +191,10 @@
           <div class="hero__copy">
             <h1 class="hero__title">
               <span class="hero__eyebrow">Open-source Fingerprint alternative · CAPTCHA replacement</span>
-              Know every device.<br />Stop bots without a&nbsp;<span class="hero__strike">CAPTCHA</span>.
+              Recognize returning devices.<br />Stop bots without a&nbsp;<span class="hero__strike">CAPTCHA</span>.
             </h1>
             <p class="hero__lede">
-              <strong>bot-signal</strong> gives every visitor a stable device ID that survives
-              cookie wipes and private windows, catches headless Chrome, Playwright, Puppeteer and
+              <strong>bot-signal</strong> can match returning devices after cookies are cleared, detects signs of headless Chrome, Playwright, Puppeteer and
               Selenium, and lets real people through with an invisible proof-of-work instead of a
               puzzle. You host it, so there is no per-call bill. This page runs the real library
               against <em>you</em>.
@@ -248,19 +247,17 @@
           <header class="section__head">
             <div>
               <p class="section__kicker">Device intelligence · self-hosted</p>
-              <h2 id="device-title">A visitor ID that survives cookie wipes</h2>
+              <h2 id="device-title">Can we match your device after a cookie wipe?</h2>
               <p class="section__desc">
                 <code>identify()</code> collects 18 device components in the browser. Your server
                 matches them against earlier visits using salted HMAC digests plus a first-party
-                token. Clear cookies or open a private window and the same device still gets the
-                same <code>visitorId</code>, with a confidence score and smart signals: incognito,
+                token. When enough components match, a returning device can recover its <code>visitorId</code>, with a confidence score and smart signals: incognito,
                 VPN, virtual machine, tampering, velocity, bot.
               </p>
               <p class="section__note" role="note">
                 <span class="section__note-label">Demo server</span>
                 <span>This site is static, so the "server" runs inside this tab: the real
-                <code>bot-signal/edge</code> engine, with its demo database kept in this tab's
-                storage under its own key. In production it runs on your Node, Bun, Deno or
+                <code>bot-signal/edge</code> engine, with its demo database kept in localStorage. Wiping the token leaves that database intact. Clearing all site data or opening a private window starts a separate demo history. In production it runs on your Node, Bun, Deno or
                 Workers backend with your database, and nothing leaves your infrastructure.</span>
               </p>
             </div>
@@ -330,6 +327,7 @@
                   <option value="signup">signup: strict</option>
                   <option value="login">login</option>
                   <option value="checkout">checkout: strictest</option>
+                  <option value="api">api</option>
                   <option value="content">content: lenient, allows verified crawlers</option>
                 </select>
               </label>
@@ -337,6 +335,7 @@
                 <legend>Who is submitting?</legend>
                 <div class="chips" role="group" aria-label="Scenario">
                   <button class="chip chip--on" data-scenario="you" type="button" aria-pressed="true">You</button>
+                  <button class="chip" data-scenario="clean" type="button" aria-pressed="false">Low risk</button>
                   <button class="chip" data-scenario="grey" type="button" aria-pressed="false">Incognito + spoofed canvas</button>
                   <button class="chip" data-scenario="farm" type="button" aria-pressed="false">Account farm</button>
                   <button class="chip" data-scenario="bot" type="button" aria-pressed="false">Headless script</button>
@@ -344,7 +343,7 @@
                 <p class="protect-scenario-desc" id="protect-scenario-desc"></p>
               </fieldset>
               <button class="btn btn--primary protect-submit" id="protect-submit" type="submit">Create account</button>
-              <p class="protect-hint">There is no CAPTCHA on this form.</p>
+              <p class="protect-hint">Use a sample email. Simulations run in isolation. Only “You” uses your live signals and history.</p>
             </form>
 
             <div class="protect-result">
@@ -359,16 +358,16 @@
               <ol class="timeline" id="protect-timeline" aria-label="What happened"></ol>
               <div class="server-code">
                 <div class="server-code__head">
-                  <span>Your signup route</span>
+                  <span>Verify on your server</span>
                   <button class="copy-mini" data-copy-target="protect-code" type="button">Copy</button>
                 </div>
 <pre><code id="protect-code"><span class="tok-kw">const</span> check = <span class="tok-kw">await</span> intel.<span class="tok-fn">verifyToken</span>(body.token, {
-  action: <span class="tok-str">"signup"</span>,
+  action: <span id="protect-code-action" class="tok-str">"signup"</span>,
 });
 <span class="tok-cm">// forged, expired or replayed tokens fail here</span>
 <span class="tok-kw">if</span> (!check.valid) <span class="tok-kw">return</span> res.<span class="tok-fn">status</span>(<span class="tok-num">403</span>).<span class="tok-fn">end</span>();
 
-<span class="tok-kw">await</span> <span class="tok-fn">createUser</span>({ email, visitorId: check.claims.visitorId });</code></pre>
+<span class="tok-cm">// Continue with the verified action.</span></code></pre>
               </div>
             </div>
           </div>
@@ -397,7 +396,7 @@
               </div>
               <p>Fake accounts, referral and promo farming. One device, many emails.</p>
 <pre><code id="uc-signup"><span class="tok-kw">const</span> check = <span class="tok-kw">await</span> intel.<span class="tok-fn">verifyToken</span>(token, { action: <span class="tok-str">"signup"</span> });
-<span class="tok-kw">if</span> (!check.valid) <span class="tok-kw">return</span> <span class="tok-fn">reject</span>();
+<span class="tok-kw">if</span> (!check.valid || !check.event) <span class="tok-kw">return</span> <span class="tok-fn">reject</span>();
 
 <span class="tok-kw">const</span> v = check.event.smartSignals.velocity;
 <span class="tok-kw">if</span> (v.distinctLinkedId[<span class="tok-str">"24h"</span>] &gt; <span class="tok-num">2</span>) <span class="tok-fn">holdPromoCredit</span>(check.claims.visitorId);</code></pre>
@@ -425,7 +424,7 @@
 <pre><code id="uc-checkout"><span class="tok-kw">const</span> check = <span class="tok-kw">await</span> intel.<span class="tok-fn">verifyToken</span>(token, { action: <span class="tok-str">"checkout"</span> });
 <span class="tok-kw">const</span> s = check.event?.smartSignals;
 
-<span class="tok-kw">if</span> (!check.valid || s.tampering.detected || s.vpn.detected || s.suspectScore &gt; <span class="tok-num">40</span>)
+<span class="tok-kw">if</span> (!check.valid || !s || s.tampering.detected || s.vpn.detected || s.suspectScore &gt; <span class="tok-num">40</span>)
   <span class="tok-kw">return</span> <span class="tok-fn">requireThreeDSecure</span>(order);</code></pre>
             </article>
 
@@ -434,11 +433,10 @@
                 <h3>Scraping &amp; content theft</h3>
                 <button class="copy-mini" data-copy-target="uc-content" type="button">Copy</button>
               </div>
-              <p>Block headless crawlers at the edge while verified search engines keep indexing.</p>
-<pre><code id="uc-content"><span class="tok-kw">import</span> { createDeviceIntelligence } <span class="tok-kw">from</span> <span class="tok-str">"bot-signal/edge"</span>;
-
-<span class="tok-kw">const</span> { decision } = <span class="tok-kw">await</span> intel.<span class="tok-fn">identify</span>({ payload, request, action: <span class="tok-str">"content"</span> });
-<span class="tok-kw">if</span> (decision === <span class="tok-str">"block"</span>) <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-fn">Response</span>(<span class="tok-kw">null</span>, { status: <span class="tok-num">403</span> });</code></pre>
+              <p>Verify the content token at the edge. For crawler access, supply a trusted verification verdict to the engine.</p>
+<pre><code id="uc-content">const check = await intel.verifyToken(token, { action: "content" });
+if (!check.valid) return new Response(null, { status: 403 });
+return serveContent();</code></pre>
             </article>
 
             <article class="usecase">
@@ -726,7 +724,8 @@
               <p class="section__desc">
                 Two calls to replace a CAPTCHA: <code>protect()</code> in the browser,
                 <code>verifyToken()</code> on the server. Entry points: <code>/browser</code>,
-                <code>/server</code> (Node) and <code>/edge</code> (any WebCrypto runtime).
+                <code>/server</code> (Node 24.x from 24.15.0 or Node 26.13.0+) and <code>/edge</code> (WebCrypto, without bundled IP lists).
+                Use a secret deployment salt. Trust only headers your proxy overwrites. Multiple instances need a shared store with atomic <code>consumeOnce</code>.
               </p>
             </div>
           </header>
@@ -744,7 +743,11 @@
   action: <span class="tok-str">"signup"</span>,
   linkedId: email,
 });
-<span class="tok-kw">await</span> <span class="tok-fn">fetch</span>(<span class="tok-str">"/signup"</span>, { method: <span class="tok-str">"POST"</span>, body: JSON.<span class="tok-fn">stringify</span>({ email, token }) });</code></pre>
+if (!token) throw new Error("Request blocked");
+<span class="tok-kw">await</span> <span class="tok-fn">fetch</span>(<span class="tok-str">"/signup"</span>, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.<span class="tok-fn">stringify</span>({ email, token }),
+});</code></pre>
             </article>
 
             <article class="snippet">
@@ -757,9 +760,12 @@
 <span class="tok-kw">export const</span> intel = <span class="tok-fn">createDeviceIntelligence</span>({ salt: process.env.BOT_SIGNAL_SALT });
 <span class="tok-kw">export const</span> POST = <span class="tok-fn">createIdentifyHandler</span>(intel, { trustProxyHeader: <span class="tok-str">"x-forwarded-for"</span> });
 
-<span class="tok-cm">// in /signup</span>
-<span class="tok-kw">const</span> check = <span class="tok-kw">await</span> intel.<span class="tok-fn">verifyToken</span>(body.token, { action: <span class="tok-str">"signup"</span> });
-<span class="tok-kw">if</span> (!check.valid) <span class="tok-kw">return new</span> <span class="tok-fn">Response</span>(<span class="tok-kw">null</span>, { status: <span class="tok-num">403</span> });</code></pre>
+<span class="tok-cm">// Call from your /signup handler</span>
+export async function signup(body) {
+  <span class="tok-kw">const</span> check = <span class="tok-kw">await</span> intel.<span class="tok-fn">verifyToken</span>(body.token, { action: <span class="tok-str">"signup"</span> });
+<span class="tok-kw">if</span> (!check.valid) <span class="tok-kw">return new</span> <span class="tok-fn">Response</span>(<span class="tok-kw">null</span>, { status: <span class="tok-num">403</span> });
+  return new Response(null, { status: 204 });
+}</code></pre>
             </article>
 
             <article class="snippet">
@@ -773,7 +779,7 @@
   <span class="tok-fn">fetch</span>(request, env) {
     <span class="tok-kw">const</span> intel = <span class="tok-fn">createDeviceIntelligence</span>({
       salt: env.BOT_SIGNAL_SALT,
-      store: <span class="tok-fn">yourStore</span>(env), <span class="tok-cm">// any VisitorStore: D1, KV, Redis, Postgres</span>
+      store: <span class="tok-fn">yourStore</span>(env), <span class="tok-cm">// shared VisitorStore with atomic consumeOnce</span>
     });
     <span class="tok-kw">return</span> <span class="tok-fn">createIdentifyHandler</span>(intel, { trustProxyHeader: <span class="tok-str">"cf-connecting-ip"</span> })(request);
   },
