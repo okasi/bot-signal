@@ -376,8 +376,8 @@ describe("collectDeviceSignals and identify", () => {
 
   it("uses global fetch, keeps sealed results, and throws on HTTP errors", async () => {
     const original = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ eventId: "e", visitorId: "v", confidence: 1, sealedResult: "s" })));
-    expect((await identify(createWindow({ location: undefined }), { endpoint: "/x" })).sealedResult).toBe("s");
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ eventId: "e", visitorId: "v", confidence: 1, deviceId: "d", deviceConfidence: 0, sealedResult: "s" })));
+    expect(await identify(createWindow({ location: undefined }), { endpoint: "/x" })).toMatchObject({ sealedResult: "s", deviceId: "d", deviceConfidence: 0 });
     globalThis.fetch = vi.fn().mockResolvedValue(new Response("", { status: 500 }));
     await expect(identify(createWindow(), { endpoint: "/x" })).rejects.toThrow(/HTTP 500/);
     globalThis.fetch = original;
@@ -388,7 +388,7 @@ describe("protect", () => {
   // Difficulty 1 with this salt is met at a small nonce, so the solver path runs quickly and deterministically.
   const challenge = { algorithm: "sha256-leading-zero-bits" as const, salt: "s", difficulty: 1, expiresAt: 1, eventId: "e", action: "signup", signature: "sig" };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  const base = { eventId: "e", visitorId: "v", confidence: 0.9 };
+  const base = { eventId: "e", visitorId: "v", confidence: 0.9, deviceId: "d", deviceConfidence: 0.6 };
 
   it("returns the issued token for allowed visitors and stores the device token", async () => {
     const context = createWindow();

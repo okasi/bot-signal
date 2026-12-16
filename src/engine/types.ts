@@ -11,6 +11,8 @@ import type { ComponentDigests } from "./matching.js";
 
 export interface VisitorRecord {
   visitorId: string;
+  deviceId?: string;
+  deviceLinkConfidence?: number;
   digests: ComponentDigests;
   /** Candidate-lookup keys this visitor has been seen with (capped). */
   indexKeys: string[];
@@ -74,7 +76,9 @@ export interface SmartSignals {
 export interface IdentificationEvent {
   eventId: string;
   visitorId: string;
+  deviceId?: string;
   timestamp: number;
+  deviceConfidence?: number;
   /** Confidence the visitorId belongs to this device, 0–1. */
   confidence: number;
   matchedBy: MatchMethod;
@@ -130,6 +134,8 @@ export interface DeviceIntelligenceOptions {
    */
   salt: string;
   store?: VisitorStore;
+  /** Enable best-effort cross-browser grouping. Default false. */
+  crossBrowserDeviceId?: boolean;
   /** Minimum similarity for a fingerprint-only match. Default 0.85. */
   matchThreshold?: number;
   /** Minimum similarity when a stored first-party token is presented. Default 0.5. */
