@@ -6,11 +6,9 @@ on:
       - main
     tags:
       - "v*"
+  repository_dispatch:
+    types: [ip-data-updated]
   workflow_dispatch:
-
-concurrency:
-  group: npm-release
-  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -18,15 +16,28 @@ permissions:
 
 jobs:
   publish:
+    # If main advanced before the dispatch arrived, its newer push owns the release.
+    if: github.event_name != 'repository_dispatch' || github.event.client_payload.sha == github.sha
+    concurrency:
+      group: npm-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    env:
+      AUTO_PATCH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'repository_dispatch') }}
 
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: "^24.15.0"
+          registry-url: https://registry.npmjs.org
+
       - name: Prepare automatic patch release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: env.AUTO_PATCH == 'true'
         run: |
           npm version patch --no-git-tag-version
           PKG_VERSION=$(node -p "require('./package.json').version")
@@ -41,12 +52,6 @@ jobs:
             echo "Tag v$TAG_VERSION does not match package.json version $PKG_VERSION"
             exit 1
           fi
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
 
       # Trusted Publishing requires npm 11.5.1 or newer. Do not rely on the
       # npm version bundled with the selected Node.js release.
@@ -106,7 +111,7 @@ jobs:
         run: npm run lint:package
 
       - name: Commit and tag automatic release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.publish_status.outputs.should_publish == 'true'
+        if: env.AUTO_PATCH == 'true' && steps.publish_status.outputs.should_publish == 'true'
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
           git config user.name "github-actions[bot]"

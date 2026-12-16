@@ -17,7 +17,7 @@ service, no data leaves your infrastructure.
 
 [![npm version](https://img.shields.io/npm/v/bot-signal.svg)](https://www.npmjs.com/package/bot-signal)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
+[![Node.js](https://img.shields.io/node/v/bot-signal)](https://nodejs.org)
 [![CI](https://github.com/okasi/bot-signal/actions/workflows/ci.yml/badge.svg)](https://github.com/okasi/bot-signal/actions/workflows/ci.yml)
 [![IP data updates](https://github.com/okasi/bot-signal/actions/workflows/update-ip-data.yml/badge.svg)](https://github.com/okasi/bot-signal/actions/workflows/update-ip-data.yml)
 
@@ -39,9 +39,9 @@ Most bot-detection snippets are copy-pasted checks that rot quickly. The `bot-si
 | **Protect** | Browser + your server/edge | Bots and abuse at signup, login, checkout, content and API — without a CAPTCHA |
 | **Instant** | Browser (sync/async) | Automation artifacts, native tampering, realm/UA/GPU inconsistencies, CDP |
 | **Behavioral** | Browser (over time) | Robotic mouse/scroll/typing, synthetic events |
-| **Server** | Node >= 22 | Datacenter IPs, AbuseIPDB, TLS fingerprint mismatch, timezone spoofing |
+| **Server** | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 | Datacenter IPs, AbuseIPDB, TLS fingerprint mismatch, timezone spoofing |
 
-- **No API keys** — GeoIP and IP blocklists are bundled and updated weekly (note: the full package is ~1.8 MB tarball / ~16 MB unpacked primarily due to the blocklist data)
+- **No API keys** — GeoIP and IP lists are bundled for offline lookups
 - **TypeScript-first** — full types, ESM + CJS, `sideEffects: false`
 - **Bundler-safe** — the root import resolves to a browser-only build in browser bundlers; explicit `/browser` and `/server` subpaths when you want to be precise
 - **IPv4 + IPv6** — blocklist matching handles IPv6 ranges and IPv4-mapped addresses, all via binary search (~1µs per lookup)
@@ -101,8 +101,8 @@ if (!result.isLegitClient) {
 | Import | Contents | Runs in |
 |--------|----------|---------|
 | `bot-signal` | Everything (browser build in browser bundlers) + `isHuman()` | Browser + Node |
-| `bot-signal/browser` | Instant + behavioral only | Browser |
-| `bot-signal/server` | Server detection + device intelligence (GeoIP, bundled IP lists) | Node ≥ 22 |
+| `bot-signal/browser` | Instant + behavioral + device identification and protection | Browser |
+| `bot-signal/server` | Server detection + device intelligence (GeoIP, bundled IP lists) | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 |
 | `bot-signal/edge` | Device intelligence + portable request scoring, WebCrypto only, no Node built-ins | Cloudflare Workers, Vercel Edge, Deno, Bun, browsers |
 
 No bundler? Load the global build from a CDN:
@@ -144,7 +144,7 @@ flowchart LR
 | **Instant** | `isHuman` (or `detectInstantClient`) | Immediate | Browser |
 | **Instant+** | `isHumanAsync` (or `detectInstantClientAsync`) | Usually <500ms | Browser (adds WebGPU, CDP, permissions, high-entropy UA-CH, worker checks) |
 | **Behavioral** | `createBehavioralClientDetector` | 5–30s | Browser |
-| **Server** | `detectServerClientAsync` | ~1–5ms per IP | Node >= 22 |
+| **Server** | `detectServerClientAsync` | ~1–5ms per IP | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 |
 
 ### Instant
 
@@ -245,7 +245,7 @@ package controls a browser after all brand-specific artifacts are removed.
 Server reputation/geo signals can make `isLegitClient` false without setting
 `automation.isAutomated`; a risky IP is not automatically a browser bot.
 
-Bundled IP data is refreshed weekly. Run locally: `npm run update:ip-data`.
+Bundled IP data is refreshed three times a week. Run locally: `npm run update:ip-data`.
 
 ---
 
@@ -285,6 +285,8 @@ check.claims.visitorId;       // who
 check.claims.challengePassed; // whether they had to prove work
 check.event?.smartSignals;    // full event for your own rules
 ```
+
+The Fetch handler limits JSON request bodies to 64 KiB, including streamed requests.
 
 **Flow.** `protect()` posts device signals with the action. The engine
 identifies the device and runs `decide(event, policy)`: verified crawlers are
@@ -454,7 +456,7 @@ applications can reuse those global names.
 | `isIframeInconsistent` | 0.8 | A fresh iframe hands back the page's own `window`/`navigator`, or disagrees about `navigator.webdriver` |
 | `isErrorStackAutomation` | 0.85 | Error stack contains an automation source marker |
 | `isEngineInconsistent` | 0.8 | `eval.toString().length` (33 in V8, 37 in SpiderMonkey/JSC) or SpiderMonkey-only globals contradict the browser the UA claims |
-| `isGpuPlatformMismatch` | 0.6 | WebGL renderer names Direct3D off Windows, Metal off Apple, or Adreno/Mali off Android |
+| `isGpuPlatformMismatch` | 0.6 | WebGL renderer names Direct3D off Windows, Metal off Apple, or Adreno/Mali/PowerVR Rogue outside Android, ChromeOS or Linux with ARM or touch indicators |
 | `isMediaQueryInconsistent` | 0.5 | The CSS `resolution` query contradicts `devicePixelRatio` (2% tolerance for zoom and fractional scaling) |
 | `isLanguageInconsistent` | 0.45 | `language` disagrees with `languages[0]` |
 | `isPluginMimeTypeInconsistent` | 0.45 | Plugins and MIME types were patched inconsistently |
@@ -602,7 +604,14 @@ recognized UA, `verified` sets `automation.isAutomated` while remaining
 score-neutral. Use `spoofed` only for a conclusive known-identity mismatch;
 ambiguous authentication errors must be `unverified`.
 
-**Bundled IP data:** `data/datacenter_ip_ranges.csv` (ipcat), `data/abuse_ip_db_30d_ips.csv` (AbuseIPDB), `data/icloud_private_relay_ip_ranges.csv` (Apple, IPv4 + IPv6).
+**Bundled IP data:** `data/datacenter_asn_ranges.csv` contains IPv4 and IPv6
+ranges for selected cloud and hosting networks, refreshed three times a week from IPtoASN
+(public domain, PDDL 1.0). These take precedence over `data/datacenter_ip_ranges.csv`,
+the archived ipcat IPv4 snapshot retained for additional providers. The selection
+is not exhaustive. A hosting match is a signal, not proof of automation.
+
+The other lists are `data/abuse_ip_db_30d_ips.csv` (AbuseIPDB) and
+`data/icloud_private_relay_ip_ranges.csv` (Apple, IPv4 + IPv6).
 
 Lists are parsed once into sorted intervals (~0.5s, lazily on first `clientIp`
 check); each lookup is then a binary search (~1µs). IPv4-mapped IPv6 input
@@ -613,12 +622,10 @@ once at boot to move that one-off parse cost out of the first request.
 > environments that load both ESM and CJS versions of the package you may
 > observe separate caches. This is harmless for the vast majority of use cases.
 
-> **IPv6 note:** the abuse and iCloud Relay lists cover IPv6, but the bundled
-> GeoIP database and the ipcat datacenter list are IPv4-only — so
-> `timezone-mismatch`, `accept-language-geo-mismatch`, and
-> `datacenter-browser-mismatch` don't yet apply to IPv6 clients. Pass
-> `ipTimezone`/`ipCountry`/`isDatacenterIp` yourself if you have an IPv6-capable
-> source.
+> **IPv6 note:** `datacenter-browser-mismatch` works with IPv6 hosting ranges.
+> The bundled GeoIP database is IPv4-only. Pass `ipTimezone` and `ipCountry`
+> from an IPv6-capable source for `timezone-mismatch` and
+> `accept-language-geo-mismatch` on IPv6 clients.
 
 ### Reference checker coverage
 
@@ -820,7 +827,9 @@ own — they only cross the threshold in combination. Tune `scoreThreshold` per
 layer to trade friction for coverage.
 
 **How often is IP data updated?**
-Weekly (Mondays 04:00 UTC). Run `npm run update:ip-data` locally anytime.
+The lists are checked on Mondays, Wednesdays, and Fridays at 04:00 UTC. Changes trigger an npm patch
+release. Upgrade `bot-signal` to pick up the new lists, or run `npm run update:ip-data`
+in a local checkout.
 
 **Works without bundlers?**
 Yes — ESM + CJS + types, plus a global IIFE build on unpkg/jsdelivr (`BotSignal.*`).

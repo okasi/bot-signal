@@ -69,16 +69,17 @@ data/                         # bundled blocklists (shipped in npm package)
 docs/                         # GitHub Pages demo source (index.html + app.js)
 scripts/build-site.ts         # builds .pages/ with dist/browser.js + dist/edge.js (in-tab demo engine) + stamped asset URLs
 scripts/update-ip-data.ts     # fetches and writes data/*.csv
+scripts/datacenter-ranges.ts  # selects cloud and hosting ASNs from IPtoASN
 test/                         # vitest unit + patchright and playwright browser tests
   fixtures/harness.html         # DOM fixtures for browser tests
   helpers/                      # test server + patchright harness
   patchright/                   # real Chromium tests via patchright
   playwright/                   # actual Playwright, headed/headless, page-owned detection
 .github/workflows/
-  ci.yml                      # typecheck + unit + both browser suites + build (Node 22+)
+  ci.yml                      # typecheck + unit + both browser suites + build (Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0)
   pages.yml                   # build .pages/ and deploy via GitHub Pages Actions
   publish.yml                 # publish to npm on v* tags
-  update-ip-data.yml          # weekly blocklist refresh
+  update-ip-data.yml          # blocklist refresh on Mon/Wed/Fri
 ```
 
 ## Commands
@@ -197,9 +198,12 @@ touch.
 |------|--------|
 | `abuse_ip_db_30d_ips.csv` | `borestad/blocklist-abuseipdb` (all countries) |
 | `icloud_private_relay_ip_ranges.csv` | `mask-api.icloud.com` (all countries, `cidr,country`) |
-| `datacenter_ip_ranges.csv` | `client9/ipcat` datacenters.csv |
+| `datacenter_asn_ranges.csv` | IPtoASN combined IPv4/IPv6 TSV, filtered by hosting ASN |
+| `datacenter_ip_ranges.csv` | Archived `client9/ipcat` IPv4 fallback, not refreshed |
 
-Weekly refresh: `.github/workflows/update-ip-data.yml`
+On Mondays, Wednesdays, and Fridays, `.github/workflows/update-ip-data.yml` dispatches `ip-data-updated`
+after pushing changed CSVs to `main`. `publish.yml` handles that event because
+pushes made with `GITHUB_TOKEN` do not trigger other workflows.
 Matching: `src/server/ipLists.ts` parses lists once into sorted numeric
 intervals (IPv4 as numbers, IPv6 as bigints) and binary-searches per lookup.
 IPv4-mapped IPv6 input normalizes to IPv4. Abuse entries may carry trailing
