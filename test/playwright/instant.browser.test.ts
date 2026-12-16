@@ -153,8 +153,8 @@ describe("actual Playwright Chromium detection in page scripts", () => {
         expect(await page.locator("#protect-code").textContent()).toContain(JSON.stringify(action));
         await page.locator("#protect-submit").click();
         await page.locator("#protect-submit:enabled").waitFor();
-        expect(await page.locator("#protect-banner-pill").textContent()).toBe(outcome);
         const timeline = await page.locator("#protect-timeline").innerText();
+        expect(await page.locator("#protect-banner-pill").textContent(), `${action}/${scenario}: ${timeline}`).toBe(outcome);
         if (outcome !== "blocked") expect(timeline).toContain("reason: replayed");
         if (outcome === "challenged") expect(timeline).toContain("Server verified the proof-of-work");
       }
