@@ -123,8 +123,12 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       await page.locator("#instant-banner.banner--bad").waitFor();
       expect(await page.locator("#hero-verdict-text").textContent()).toBe("Automation suspected");
       await page.getByRole("button", { name: "Copy detection details" }).click();
-      await page.locator("#copy-detection.is-copied").waitFor();
-      const details = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+      // Wait for this page's diagnostics, not the short-lived "Copied" animation.
+      const copied = await page.waitForFunction(async () => {
+        const text = await navigator.clipboard.readText();
+        return text.includes(JSON.stringify(location.href)) ? text : null;
+      });
+      const details = JSON.parse(await copied.jsonValue());
       expect(details.version).toBeTruthy();
       expect(details.navigator.webdriver).toBe(true);
       expect(details.result.isLegitClient).toBe(false);

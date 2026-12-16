@@ -155,16 +155,16 @@ describe("patchright behavioral analysis exports in browser", () => {
   it("detector start/stop lifecycle works in browser", async () => {
     const { context, page } = await openHarnessPage(browser, server.baseUrl);
 
-    const counts = await page.evaluate(async () => {
+    const counts = await page.evaluate(() => {
       const detection = (window as any).__detection;
       const detector = detection.createBehavioralClientDetector({
         context: window,
       });
       detector.start();
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 10, clientY: 10 }));
-      await new Promise((resolve) => setTimeout(resolve, 100));
       const during = detector.getResult();
       detector.stop();
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 20, clientY: 30 }));
       const after = detector.getResult();
       return {
         duringMoves: during.sampleCounts.mouseMoves,
@@ -173,7 +173,7 @@ describe("patchright behavioral analysis exports in browser", () => {
     });
 
     expect(counts.duringMoves).toBeGreaterThan(0);
-    expect(counts.afterMoves).toBeGreaterThan(0);
+    expect(counts.afterMoves).toBe(counts.duringMoves);
 
     await context.close();
   });
