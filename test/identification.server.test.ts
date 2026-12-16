@@ -456,6 +456,13 @@ describe("createIdentifyHandler", () => {
   const post = (body: string, headers: Record<string, string> = {}) =>
     new Request("http://localhost/api/identify", { method: "POST", body, headers: { "user-agent": CHROME_UA, ...headers } });
 
+  it("returns optional device fields through the handler", async () => {
+    const engine = createDeviceIntelligence({ salt: SALT, serverDetection, crossBrowserDeviceId: true });
+    const handler = createIdentifyHandler(engine, { getClientIp: () => undefined });
+    const response = await handler(post(JSON.stringify({ payload: payload() })));
+    expect(await response.json()).toMatchObject({ deviceId: expect.any(String), deviceConfidence: 0 });
+  });
+
   it("requires an IP source", () => {
     expect(() => createIdentifyHandler(intel())).toThrow(/getClientIp/);
   });
@@ -523,5 +530,89 @@ describe("createIdentifyHandler", () => {
     const bogus = buildRequestContext(new Request("http://localhost", { headers: { "x-crawler": "trust-me" } }), { crawlerVerificationHeader: "x-crawler" });
     expect(bogus.crawlerVerificationStatus).toBeUndefined();
     expect(buildRequestContext(request, {}).tlsFingerprint).toBeUndefined();
+  });
+});
+
+describe("cross-browser device grouping", () => {
+  const engine = (crossBrowserDeviceId = true) =>
+    createDeviceIntelligence({ salt: SALT, serverDetection, crossBrowserDeviceId });
+  const visit = (intel: ReturnType<typeof engine>, overrides: Partial<DeviceComponents>) =>
+    intel.identify({ payload: payload({ components: components(overrides) }), request: browserRequest });
+  const chrome = { platform: "macOS", hardware: "8|8", screen: "900x1440x24@2", languages: "en-US,en" };
+  const safari = {
+    platform: "MacIntel", hardware: "8|?", screen: "900x1440x30@2", languages: "en-US",
+    browser: "Safari", canvas: "b", audio: "b", webgl: "b", math: "b",
+  };
+
+  it("groups browsers without changing visitor matching or velocity", async () => {
+    const intel = engine();
+    const baseline = engine(false);
+    const first = await visit(intel, chrome);
+    const control = await visit(baseline, chrome);
+    expect(control.event).not.toHaveProperty("deviceId");
+    expect(first.event.deviceConfidence).toBe(0);
+    const second = await visit(intel, safari);
+    const other = await visit(baseline, safari);
+    expect(second.event.visitorId).not.toBe(first.event.visitorId);
+    expect(second.event).toMatchObject({
+      deviceId: first.event.deviceId, deviceConfidence: 0.4, matchedBy: other.event.matchedBy,
+      confidence: other.event.confidence, smartSignals: other.event.smartSignals,
+    });
+    expect((await visit(intel, safari)).event).toMatchObject({
+      visitorId: second.event.visitorId, deviceId: first.event.deviceId, deviceConfidence: 0.4,
+    });
+    const third = await visit(intel, { ...safari, browser: "third", canvas: "c", audio: "c", webgl: "c", math: "c" });
+    expect(third.event.deviceId).toBe(first.event.deviceId);
+    expect((await visit(intel, { ...chrome, screen: null })).event.deviceConfidence).toBe(0);
+  });
+
+  it("does not group incomplete or contradictory profiles", async () => {
+    const intel = engine();
+    const first = await visit(intel, chrome);
+    for (const hardware of ["?|?", null, "16|?"]) {
+      const result = await visit(intel, { ...safari, hardware });
+      expect(result.event.deviceId).not.toBe(first.event.deviceId);
+      expect(result.event.deviceConfidence).toBe(0);
+    }
+  });
+
+  it("handles stores missing the optional link confidence", async () => {
+    const store = new MemoryVisitorStore();
+    const intel = createDeviceIntelligence({ salt: SALT, serverDetection, crossBrowserDeviceId: true, store });
+    const first = await visit(intel, chrome);
+    const record = (await intel.getVisitor(first.event.visitorId))!;
+    delete record.deviceLinkConfidence;
+    await store.saveVisitor(record);
+    expect((await visit(intel, safari)).event.deviceConfidence).toBe(0.4);
+    expect((await visit(intel, chrome)).event.deviceConfidence).toBe(1);
+  });
+
+  it("limits weaker matches to recent different browsers on the same network", async () => {
+    const time = clock();
+    const intel = createDeviceIntelligence({ salt: SALT, serverDetection, crossBrowserDeviceId: true, now: time.now });
+    const first = await visit(intel, { ...chrome, browser: "chrome/mac" });
+    const other = { ...safari, screen: chrome.screen, browser: "safari/mac", fonts: "different", hardware: "6|?" };
+    const away = await intel.identify({
+      payload: payload({ components: components({ ...other, fonts: "away", canvas: "away", audio: "away", webgl: "away" }) }),
+      request: { ...browserRequest, clientIp: "192.0.2.1" },
+    });
+    expect(away.event.deviceId).not.toBe(first.event.deviceId);
+    expect((await visit(intel, other)).event).toMatchObject({
+      deviceId: first.event.deviceId, deviceConfidence: 0.2, matchedBy: "new",
+    });
+    expect((await visit(intel, other)).event.deviceConfidence).toBe(0.2);
+    time.advance(16 * 60_000);
+    const late = await visit(intel, { ...other, browser: "firefox/mac", canvas: "late", audio: "late", webgl: "late", fonts: "late" });
+    expect(late.event.deviceId).not.toBe(first.event.deviceId);
+  });
+
+  it("declines ambiguous groups even when each has enough supporting evidence", async () => {
+    const intel = engine();
+    const a = await visit(intel, chrome);
+    const b = await visit(intel, { ...safari, intl: null, mediaQueries: "b" });
+    expect(b.event.deviceId).not.toBe(a.event.deviceId);
+    const c = await visit(intel, { ...chrome, browser: "c", canvas: "c", audio: "c", webgl: "b", mediaQueries: "b" });
+    expect(c.event.deviceConfidence).toBe(0);
+    expect([a.event.deviceId, b.event.deviceId]).not.toContain(c.event.deviceId);
   });
 });

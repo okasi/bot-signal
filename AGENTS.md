@@ -179,6 +179,9 @@ touch.
   via `INDEX_GROUPS`; a match needs `MIN_COMPARABLE_WEIGHT` of shared evidence
   and `matchThreshold` similarity. A storage token only matches when the device
   also clears `tokenMatchThreshold`.
+- Optional cross-browser grouping lives in `src/engine/deviceMatch.ts`.
+  Keep its HMAC `d1:` and `dn1:` keys separate from visitor lookup and the 12-key
+  visitor history budget. Preserve visitor-based decisions and velocity.
 - Adding a component: add it to `DEVICE_COMPONENT_NAMES`, a reader in
   `components.ts`, a weight in `COMPONENT_WEIGHTS`, and tests. Only add
   components measured stable across reloads and origins in a real browser.

@@ -165,6 +165,8 @@ export function createIdentifyHandler(
       return json(200, {
         eventId: result.event.eventId,
         visitorId: result.event.visitorId,
+        deviceId: result.event.deviceId,
+        deviceConfidence: result.event.deviceConfidence,
         confidence: result.event.confidence,
         sealedResult: result.sealedResult,
         storageToken: result.storageToken,

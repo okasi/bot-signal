@@ -106,6 +106,8 @@ export interface IdentifyClientOptions {
 export interface IdentifyClientResult {
   eventId: string;
   visitorId: string;
+  deviceId?: string;
+  deviceConfidence?: number;
   confidence: number;
   /** Encrypted event for forwarding to another backend; `null` unless the server seals results. */
   sealedResult: string | null;
@@ -148,6 +150,7 @@ export async function identify(
   return {
     eventId: body.eventId,
     visitorId: body.visitorId,
+    ...deviceFields(body),
     confidence: body.confidence,
     sealedResult: body.sealedResult ?? null,
   };
@@ -168,6 +171,8 @@ export interface ProtectResult {
   /** Send this with your form/API call and check it server-side with `verifyToken`. */
   token: string | null;
   visitorId: string;
+  deviceId?: string;
+  deviceConfidence?: number;
   eventId: string;
   confidence: number;
   /** Whether the visitor had to solve an invisible proof-of-work challenge. */
@@ -179,12 +184,18 @@ export interface ProtectResult {
 interface EndpointResponse {
   eventId: string;
   visitorId: string;
+  deviceId?: string;
+  deviceConfidence?: number;
   confidence: number;
   sealedResult?: string | null;
   storageToken?: string;
   decision?: "allow" | "challenge" | "block";
   token?: string | null;
   challenge?: ChallengeLike | null;
+}
+
+function deviceFields(result: EndpointResponse) {
+  return result.deviceId ? { deviceId: result.deviceId, deviceConfidence: result.deviceConfidence } : {};
 }
 
 async function postJson(
@@ -232,7 +243,7 @@ export async function protect(
   if (result.storageToken) {
     writeStorageToken(context, result.storageToken);
   }
-  const base = { visitorId: result.visitorId, eventId: result.eventId, confidence: result.confidence };
+  const base = { ...deviceFields(result), visitorId: result.visitorId, eventId: result.eventId, confidence: result.confidence };
 
   if (result.decision === "challenge" && result.challenge) {
     const solved = await solveChallenge(result.challenge, options.solve);

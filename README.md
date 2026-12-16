@@ -375,6 +375,40 @@ weighted similarity. A first-party token (localStorage + cookie) helps match
 visits when the components also agree. After token deletion, enough shared
 evidence can recover the same `visitorId`. Device changes can reduce confidence.
 
+**Optional cross-browser grouping**
+
+Enable this on the server that handles requests from all browsers.
+
+```ts
+const intel = createDeviceIntelligence({ salt, store, crossBrowserDeviceId: true });
+const { event } = await intel.identify({ payload, request });
+const { visitorId, deviceId, deviceConfidence } = event;
+```
+
+The Fetch handler and browser `identify()` and `protect()` results also include
+`deviceId` and `deviceConfidence` when enabled. The default is off. Use the same
+secret and shared store across requests. Custom stores must persist the optional
+`VisitorRecord.deviceId` and `deviceLinkConfidence` fields and index both
+`d1:` and `dn1:` keys. The static demo
+keeps separate browser-local stores and cannot link browsers.
+
+A returning visitor keeps its group. For a new visitor, the engine looks for
+a single group with matching platform, CPU count, screen dimensions, touch,
+fonts, time zone and primary language. At least two of five supporting signals
+must agree (Intl, language list, WebGL, math and media queries).
+When no group qualifies, a weaker match requires a different browser seen
+within 15 minutes on the same server-observed IP, with matching OS, platform,
+full screen signature, touch, architecture, time zone and base language.
+Supply only trusted client IPs. Shared networks increase false matches.
+Missing required fields, no match or multiple qualifying groups yield a fresh ID.
+
+`deviceConfidence` is zero for a fresh ID or a returning visitor whose primary
+key changed. Otherwise it reports the fraction of supporting signals that agree,
+capped by the original link strength. Network fallback links score at most 0.2.
+These are heuristic scores, not calibrated probabilities. Similar machines can share an ID and privacy settings
+can split one device across IDs. Avoid using it for authentication or as the
+sole reason to block someone. Visitor matching, velocity and decisions are unchanged.
+
 **Event fields**
 
 | Field | Meaning |

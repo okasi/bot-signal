@@ -9,6 +9,7 @@ import {
   MIN_COMPARABLE_WEIGHT,
   type ComponentDigests,
 } from "./matching.js";
+import { deviceKeys, matchDevice } from "./deviceMatch.js";
 import { MemoryVisitorStore } from "./memoryStore.js";
 import { parseDevicePayload } from "./payload.js";
 import { sealResult } from "./seal.js";
@@ -315,6 +316,7 @@ export function createDeviceIntelligence(
     payload: DeviceSignalsPayload,
     digests: ComponentDigests,
     server: ServerClientResult,
+    keys: string[],
   ) {
     const timestamp = now();
     const match = await findMatch(store, payload, digests, matchThreshold, tokenThreshold);
@@ -328,10 +330,21 @@ export function createDeviceIntelligence(
       match.matchedBy === "storage" && payload.storageToken
         ? payload.storageToken
         : randomId(24);
+    const device = options.crossBrowserDeviceId
+      ? await matchDevice(store, match.record, keys, timestamp, digests)
+      : undefined;
+    const visitorKeys = unique([...buildIndexKeys(digests), ...(match.record?.indexKeys ?? [])])
+      .filter((value) => !value.startsWith("d1:") && !value.startsWith("dn1:"))
+      .slice(0, MAX_INDEX_KEYS);
     const record: VisitorRecord = {
+      ...(device && {
+        deviceId: device.deviceId,
+        // A fresh ID starts its own group. Only joins have an upper bound below 1.
+        deviceLinkConfidence: match.record?.deviceLinkConfidence ?? (device.deviceConfidence || 1),
+      }),
       visitorId,
       digests,
-      indexKeys: unique([...buildIndexKeys(digests), ...(match.record?.indexKeys ?? [])]).slice(0, MAX_INDEX_KEYS),
+      indexKeys: [...visitorKeys, ...keys],
       storageTokens: unique([storageToken, ...(match.record?.storageTokens ?? [])]).slice(0, MAX_STORAGE_TOKENS),
       firstSeenAt: match.record?.firstSeenAt ?? timestamp,
       lastSeenAt: timestamp,
@@ -389,6 +402,7 @@ export function createDeviceIntelligence(
       eventId: `${timestamp}.${randomId(6)}`,
       visitorId,
       timestamp,
+      ...device,
       confidence: match.confidence,
       matchedBy: match.matchedBy,
       isNewVisitor: match.record === undefined,
@@ -410,10 +424,13 @@ export function createDeviceIntelligence(
 
   async function identify(input: IdentifyInput): Promise<IdentifyResult> {
     const payload = parseDevicePayload(input.payload);
-    const digests = await digestComponents(payload.components, options.salt);
+    const [digests, keys] = await Promise.all([
+      digestComponents(payload.components, options.salt),
+      options.crossBrowserDeviceId ? deviceKeys(payload.components, options.salt, input.request.clientIp) : [],
+    ]);
     const server = await detectServer(mergeRequestContext(input.request, payload));
     const { event, storageToken } = await withVisitorStore(store, () =>
-      recordVisit(input, payload, digests, server),
+      recordVisit(input, payload, digests, server, keys),
     );
     const { timestamp, visitorId } = event;
     await options.onEvent?.(event);
