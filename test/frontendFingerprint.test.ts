@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectFrontendFingerprint, compareFrontendFingerprints, DEVICE_COMPONENT_NAMES } from "../src/browser.js";
+import { getFrontendDeviceId, collectFrontendFingerprint, compareFrontendFingerprints, DEVICE_COMPONENT_NAMES } from "../src/browser.js";
 import type { DeviceComponents, FrontendFingerprint } from "../src/browser.js";
 import type { ExtendedWindow } from "../src/types.js";
 
@@ -35,18 +35,24 @@ function richContext(features = adapter.features, sample = 0.125) {
 }
 
 describe("frontend fingerprint", () => {
+  it("returns the scan ID directly and preserves null for unavailable profiles", async () => {
+    const scan = await collectFrontendFingerprint(richContext(), components);
+    expect(await getFrontendDeviceId(richContext(), components)).toBe(scan!.deviceId);
+    expect(Object.keys(scan!)).toEqual(["deviceId", "signals"]);
+    expect(await getFrontendDeviceId(browser(undefined, { screen: null }))).toBeNull();
+  });
+
   it("uses a canonical feature order and never returns raw signals", async () => {
     const first = (await collectFrontendFingerprint(richContext(), { ...components, audio: "oscillator" }))!;
     const second = await collectFrontendFingerprint(richContext(new Set([...adapter.features].reverse())), { ...components, audio: "oscillator" });
     expect(first).toEqual(second);
-    expect(first.deviceFingerprint).toMatch(/^detail1_[0-9a-f]{24}$/);
+    expect(first.deviceId).toMatch(/^detail1_[0-9a-f]{24}$/);
     expect(Object.keys(first.signals)).toEqual([
       "gpuAdapter", "gpuFeatures", "gpuLimits", "audio", "filterResponse", "formats", "audioCodecs", "videoCodecs",
     ]);
     expect(JSON.stringify(first)).not.toMatch(/Example|timestamp-query|oscillator/);
     const changed = (await collectFrontendFingerprint(richContext(new Set(["shader-f16"]), 0.4), components))!;
     expect(changed.deviceId).toBe(first.deviceId);
-    expect(changed.deviceFingerprint).toBe(first.deviceFingerprint);
     const comparison = compareFrontendFingerprints(first, changed);
     expect(comparison.changed).toEqual(["gpuFeatures", "filterResponse"]);
     expect(comparison.unavailable).toContain("audio");
@@ -58,12 +64,14 @@ describe("frontend fingerprint", () => {
       collectFrontendFingerprint(context, { ...components, canvas, languages });
     const first = (await scan("pixels1", "en", richContext()))!;
     const reload = (await scan("pixels2", "en", richContext()))!;
-    expect(reload.deviceFingerprint).toBe(first.deviceFingerprint);
+    expect(reload.deviceId).toBe(first.deviceId);
     expect(compareFrontendFingerprints(first, reload).changed).toEqual(["canvas"]);
-    expect((await scan("pixels2", "fr", richContext()))!.deviceFingerprint).not.toBe(first.deviceFingerprint);
+    const changed = (await scan("pixels2", "fr", richContext()))!;
+    expect(changed.deviceId).not.toBe(first.deviceId);
+    expect(compareFrontendFingerprints(first, changed).changed).toEqual(["canvas", "languages"]);
     const desktop = browser(undefined, { navigator: { userAgent: "Windows NT", maxTouchPoints: 0 } });
-    expect((await scan("a", "en", desktop))!.deviceFingerprint)
-      .not.toBe((await scan("b", "en", desktop))!.deviceFingerprint);
+    expect((await scan("a", "en", desktop))!.deviceId)
+      .not.toBe((await scan("b", "en", desktop))!.deviceId);
   });
 
   it("keeps other measurements when an API fails or returns invalid data", async () => {
@@ -90,9 +98,9 @@ describe("frontend fingerprint", () => {
   });
 
   it("does not score missing evidence or unrelated base profiles", () => {
-    const a: FrontendFingerprint = { deviceId: "a", deviceFingerprint: "detail", signals: { audio: "x", fonts: "f" } };
+    const a: FrontendFingerprint = { deviceId: "a", signals: { audio: "x", fonts: "f" } };
     expect(compareFrontendFingerprints(a, a).similarity).toBeNull();
-    expect(compareFrontendFingerprints(a, { ...a, deviceId: "b" })).toMatchObject({
+    expect(compareFrontendFingerprints(a, { ...a, deviceId: "b", signals: { audio: "different" } })).toMatchObject({
       sameProfile: false, matched: [], changed: [], similarity: null, comparableFamilies: 0,
     });
   });

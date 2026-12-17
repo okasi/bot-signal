@@ -1,4 +1,4 @@
-import { getFrontendDeviceId } from "./browser.js";
+import { collectFrontendFingerprint } from "./browser.js";
 
 /* ===================== device intelligence demo server ==================== */
 
@@ -132,10 +132,13 @@ export function demoFetch(scenarioKey, onStep, simulated) {
     });
     await persist?.(result.event.visitorId);
     // Keep the frontend profile separate from server matching and decisions.
+    const fingerprint = scenarioKey === "you"
+      ? await collectFrontendFingerprint(window, body.payload.components)
+      : null;
     const event = scenarioKey === "you"
-      ? { ...result.event, deviceId: getFrontendDeviceId(window) }
+      ? { ...result.event, deviceId: fingerprint?.deviceId ?? null }
       : result.event;
-    onStep({ type: "identify", result: { ...result, event }, components: body.payload.components, durationMs: body.payload.durationMs });
+    onStep({ type: "identify", result: { ...result, event }, fingerprint, durationMs: body.payload.durationMs });
     return jsonResponse(200, {
       eventId: result.event.eventId,
       visitorId: result.event.visitorId,

@@ -131,7 +131,7 @@ describe("actual Playwright Chromium detection in page scripts", () => {
         await page.locator("#device-log li").first().waitFor();
         ids.push(JSON.parse(await page.locator("#device-json").innerText()));
       }
-      expect(ids[0].deviceId).toMatch(/^fp1_[a-f0-9]{24}$/);
+      expect(ids[0].deviceId).toMatch(/^detail1_[a-f0-9]{24}$/);
       expect(ids[1].deviceId).toBe(ids[0].deviceId);
       expect(ids[1].visitorId).not.toBe(ids[0].visitorId);
       await second.reload();
@@ -205,7 +205,8 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       const deviceId = await page.locator("#device-id").textContent();
       expect(deviceId).toMatch(/^[A-Za-z0-9_-]{16,}$/);
       await page.locator("#fingerprint-signals li").first().waitFor({ state: "attached" });
-      expect(await page.locator("#device-fingerprint").textContent()).toMatch(/^detail1_[0-9a-f]{24}$/);
+      expect(await page.locator("#device-fingerprint").count()).toBe(0);
+      expect(deviceId).toMatch(/^detail1_[0-9a-f]{24}$/);
       expect(await page.locator("#fingerprint-signals li").count()).toBe(20);
       expect(await page.locator("#fingerprint-signals").textContent()).toContain("WebGPU limits");
       expect(await page.locator("#fingerprint-signals").textContent()).toContain("Audio filter");

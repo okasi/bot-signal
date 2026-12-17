@@ -1,4 +1,4 @@
-export { getFrontendDeviceId, getFrontendDeviceProfile } from "./frontendDeviceId.js";
+export { getFrontendDeviceProfile } from "./frontendDeviceId.js";
 export {
   collectDeviceSignals,
   identify,
@@ -36,5 +36,5 @@ export type {
   DeviceSignalsPayload,
   PrivacyBrowserKind,
 } from "./types.js";
-export { collectFrontendFingerprint, compareFrontendFingerprints } from "./frontendFingerprint.js";
+export { getFrontendDeviceId, collectFrontendFingerprint, compareFrontendFingerprints } from "./frontendFingerprint.js";
 export type { FrontendFingerprint } from "./frontendFingerprint.js";

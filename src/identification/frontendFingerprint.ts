@@ -20,7 +20,6 @@ type Readings = Partial<Record<Signal, string | null>>;
 
 export interface FrontendFingerprint {
   deviceId: string;
-  deviceFingerprint: string;
   /** Origin-scoped digests only. Unavailable readings are omitted. */
   signals: Partial<Record<Signal, string>>;
 }
@@ -99,8 +98,8 @@ export async function collectFrontendFingerprint(
   components?: DeviceComponents,
 ): Promise<FrontendFingerprint | null> {
   const profile = getFrontendDeviceProfile(context);
-  const deviceId = frontendIdFromProfile(profile);
-  if (!deviceId) return null;
+  const comparisonScope = frontendIdFromProfile(profile);
+  if (!comparisonScope) return null;
   const [base, gpu] = await Promise.all([components ?? collectDeviceComponents(context), gpuReadings(context)]);
   const readings: Readings = {
     ...base,
@@ -120,7 +119,7 @@ export async function collectFrontendFingerprint(
     for (const name of names) {
       const value = readings[name];
       if (value && /[^|?]/.test(value)) {
-        signals[name] = sha256Hex(JSON.stringify([deviceId, name, value])).slice(0, 24);
+        signals[name] = sha256Hex(JSON.stringify([comparisonScope, name, value])).slice(0, 24);
       }
     }
   }
@@ -132,7 +131,12 @@ export async function collectFrontendFingerprint(
     stable = { touch, math, architecture, languages, intl, formats, audioCodecs, videoCodecs };
   }
   if (!Object.values(stable).some(Boolean)) return null;
-  return { deviceId, deviceFingerprint: "detail1_" + sha256Hex(JSON.stringify(stable)).slice(0, 24), signals };
+  return { deviceId: "detail1_" + sha256Hex(JSON.stringify(stable)).slice(0, 24), signals };
+}
+
+/** Compute the same device ID as a full scan without returning the readings. */
+export async function getFrontendDeviceId(context: ExtendedWindow, components?: DeviceComponents): Promise<string | null> {
+  return (await collectFrontendFingerprint(context, components))?.deviceId ?? null;
 }
 
 /** Similarity over shared measurements, never a probability of physical identity. */
@@ -141,7 +145,11 @@ export function compareFrontendFingerprints(a: FrontendFingerprint, b: FrontendF
   const changed: Signal[] = [];
   const unavailable: Signal[] = [];
   const scores: number[] = [];
-  const sameProfile = a.deviceId === b.deviceId;
+  // Every reading already hashes the origin and normalized profile. One
+  // shared digest establishes a common scope even if the overall ID changed.
+  const sameProfile = (Object.keys(a.signals) as Signal[]).some(
+    name => a.signals[name] && a.signals[name] === b.signals[name],
+  );
   for (const names of Object.values(families)) {
     let count = 0;
     let equal = 0;

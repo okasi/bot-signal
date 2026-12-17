@@ -380,34 +380,26 @@ evidence can recover the same `visitorId`. Device changes can reduce confidence.
 
 ```ts
 import { getFrontendDeviceId } from "bot-signal/browser";
-const deviceId = getFrontendDeviceId(window);
+const deviceId = await getFrontendDeviceId(window);
 ```
 
-The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses this
-synchronous function on every visit. It hashes the site origin, OS family,
-sorted screen dimensions in CSS pixels, time zone and touch capability.
-On iOS the profile uses the origin, OS family, time zone and a 32 CSS pixel
-range for the shorter screen side. Safari and Brave on one iPhone 15 Pro
-reported 414 and 393 pixels, both in the 384–415 range. Devices in the same
-range and time zone share an ID on that origin. Reports across a range
-boundary can still differ. Existing iOS fingerprints change once with this
-update. Use `getFrontendDeviceProfile(window)` to compare normalized inputs
-between browsers or expand **Compare fingerprint inputs** in the demo.
-It returns `null` if required signals are unavailable. No shared storage,
-network request or user action is needed. Resetting the visitor history
-changes the visitor ID and leaves the fingerprint reproducible.
+The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses the
+former detailed fingerprint as its only frontend `deviceId`. **Migration**
+requires awaiting `getFrontendDeviceId` and replacing `scan.deviceFingerprint`
+with `scan.deviceId`. Old `fp1_` IDs no longer match. Visitor IDs and the
+server matching API are unchanged.
 
-This ID describes a configuration. Identically configured devices can share
-it. A different display, time zone or privacy setting can change it. Avoid
-using it for authentication, unique device counts or blocking. For a
-server-issued ID and a confidence score, use the separate matching API below.
+Each reading is scoped to the site origin, OS family, time zone, sorted
+screen dimensions and touch capability. On iOS the profile uses a 32 CSS
+pixel range for the shorter screen side instead of exact dimensions and
+touch capability. Inspect it with `getFrontendDeviceProfile(window)`.
+Browsers can produce different IDs on one device, and identical configurations
+can collide. Avoid using this ID for authentication, unique counts or blocking.
 
-**Detailed frontend fingerprint**
+**Comparing scans**
 
-Two phones can have the same coarse `deviceId`. For more evidence, compare
-two locally collected scans. The optional second argument accepts
-`payload.components` from the same visit to reuse the existing audio,
-canvas and WebGL readings.
+Both collection functions accept `payload.components` as a second argument
+to reuse audio, canvas and WebGL readings from the same visit.
 
 ```ts
 import { collectFrontendFingerprint, compareFrontendFingerprints } from "bot-signal/browser";
@@ -421,7 +413,7 @@ if (first && second) {
 }
 ```
 
-Each scan returns the stable `deviceId`, a more specific `deviceFingerprint`
+Each scan returns `deviceId`
 and per-signal SHA-256 digests scoped to the device profile. A missing base
 profile or no usable evidence returns `null`. The library sends and stores
 nothing for this API. The demo retains the previous scan in memory for
@@ -437,14 +429,14 @@ nothing for this API. The demo retains the previous scan in memory for
 | Regional | Languages, Intl settings, date and number formatting |
 | Media | Six audio and six video codec support checks |
 
-On iOS the detailed hash uses only touch, math, architecture, languages,
-Intl, regional formats and audio/video codec support. Existing iOS hashes
-change once on upgrade. Other readings still contribute to similarity, so
+On iOS the device ID uses only touch, math, architecture, languages,
+Intl, regional formats and audio/video codec support. Other readings still contribute to similarity, so
 the hash can stay the same even when the similarity drops. Other platforms
 use all available readings. Changes to included inputs can change the hash.
-For equal base IDs, the comparison averages the fraction of matching shared
+The comparison requires at least one matching profile-scoped digest.
+It averages the fraction of matching shared
 readings in each family, giving each comparable family one vote. It ignores
-unavailable readings. Similarity is `null` for different base profiles or fewer
+unavailable readings. Similarity is `null` with no matching readings or fewer
 than three shared families. A score of 1 only means the shared evidence agrees.
 Browser updates, privacy settings and different engines can change the result.
 Do not use it as proof of identity or as an automatic blocking rule.

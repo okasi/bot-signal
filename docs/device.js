@@ -1,4 +1,4 @@
-import { collectFrontendFingerprint, compareFrontendFingerprints, getFrontendDeviceProfile, identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
+import { compareFrontendFingerprints, getFrontendDeviceProfile, identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
 import { browserComparison, DEMO_ENDPOINT, demoFetch, loadDemoServer } from "./demo-server.js";
 import { $ } from "./ui.js";
 
@@ -63,9 +63,8 @@ function renderFingerprint(current) {
   const summary = $("fingerprint-summary");
   const list = $("fingerprint-signals");
   list.replaceChildren();
-  $("device-fingerprint").textContent = current?.deviceFingerprint ?? "unavailable";
   if (!current) {
-    summary.textContent = "Not enough data for a detailed fingerprint.";
+    summary.textContent = "Not enough data for a device ID.";
     return;
   }
   const comparison = prior && compareFrontendFingerprints(prior, current);
@@ -159,9 +158,8 @@ export async function runIdentify(note) {
     });
     if (captured) {
       renderDevice(captured.result.event, note);
-      $("fingerprint-summary").textContent = "Checking graphics, sound and media…";
       if (note === "forget") previousFingerprint = undefined;
-      renderFingerprint(await collectFrontendFingerprint(window, captured.components));
+      renderFingerprint(captured.fingerprint);
     }
   } catch (error) {
     $("device-id").textContent = "unavailable";
