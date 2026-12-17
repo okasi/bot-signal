@@ -389,7 +389,13 @@ frontend `deviceId` derived from the normalized profile. This restores
 Visitor IDs and the server matching API are unchanged.
 
 The ID hashes the site origin, OS family, time zone, sorted
-screen dimensions and touch capability. On iOS the profile uses a 32 CSS
+screen dimensions and touch capability. On macOS it also uses the primary
+language, date and number locales, calendar, numbering system, 12/24-hour
+preference and a floating-point representation signal associated with CPU
+architecture. Secondary languages are ignored on macOS. Existing Mac IDs
+change once on upgrade.
+
+On iOS the profile uses a 32 CSS
 pixel range for the shorter screen side instead of exact dimensions and
 touch capability. iOS also includes the ordered language preferences, date
 and number locales, calendar, numbering system and hour cycle. This changes
@@ -433,7 +439,7 @@ nothing for this API. The demo retains the previous scan in memory for
 | Regional | Languages, Intl settings, date and number formatting |
 | Media | Six audio and six video codec support checks |
 
-The 20 signal digests are for similarity. The iOS profile independently reads language and regional settings. For matching device IDs,
+The 20 signal digests are for similarity. The iOS and macOS profiles independently read language and regional settings. For matching device IDs,
 the comparison averages the fraction of matching shared
 readings in each family, giving each comparable family one vote. It ignores
 unavailable readings. Similarity is `null` for different IDs or fewer

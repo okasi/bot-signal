@@ -479,6 +479,23 @@ describe("frontend profile scope", () => {
     expect(touch(1)).not.toBe(base);
   });
 
+  it("uses Mac regional settings while tolerating different secondary languages", () => {
+    const safari = createWindow({ location }, { ...mac, language: "en-US", languages: ["en-US", "sv"] });
+    const opera = createWindow({ location }, {
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/145.0 OPR/130",
+      language: "en-us", languages: ["en-US"], hardwareConcurrency: 4,
+    });
+    const profile = getFrontendDeviceProfile(safari)!;
+    expect(profile).toMatchObject({
+      architecture: expect.any(String),
+      regional: { language: "en-us", intl: expect.any(String), hour12: expect.any(Boolean) },
+    });
+    expect(profileScope(opera)).toBe(profileScope(safari));
+    expect(profileScope(createWindow({ location }, { ...mac, language: "sv-SE" }))).not.toBe(base);
+    expect(getFrontendDeviceProfile(createWindow({ location }, { ...mac, language: undefined })))
+      .toMatchObject({ regional: { language: null } });
+  });
+
   it("normalizes Safari and Chrome iPhone profiles across mobile and desktop modes", () => {
     const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/26.5 Mobile/15E148 Safari/604.1";
     const phone = (userAgent: string, platform = "iPhone", maxTouchPoints = 5, width = 402, height = 874) =>

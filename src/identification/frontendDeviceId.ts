@@ -1,6 +1,13 @@
 import type { ExtendedWindow } from "../types.js";
-import { readBrowserComponent, readIntlComponent, readLanguagesComponent, readTimezoneComponent } from "./components.js";
+import { readArchitectureComponent, readBrowserComponent, readIntlComponent, readLanguagesComponent, readTimezoneComponent } from "./components.js";
 import { sha256Hex } from "./sha256.js";
+
+function regionalSettings(context: ExtendedWindow) {
+  return {
+    intl: readIntlComponent(context),
+    hour12: (context.Intl ?? Intl).DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? null,
+  };
+}
 
 /** The exact normalized inputs used by the local fingerprint, for diagnostics. */
 export function getFrontendDeviceProfile(context: ExtendedWindow) {
@@ -27,14 +34,21 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
       // Exact geometry, CPU count, canvas and rendered audio did not.
       const regional = {
         languages: readLanguagesComponent(context)?.toLowerCase() ?? null,
-        intl: readIntlComponent(context),
-        hour12: (context.Intl ?? Intl).DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? null,
+        ...regionalSettings(context),
       };
       return { origin, os: "ios", shortSideRange: `${lower}-${lower + 31}`, timezone, regional };
     }
 
     if (!Number.isSafeInteger(maxTouchPoints) || maxTouchPoints < 0) return null;
-    return { origin, os, shortSide, longSide: Math.max(width, height), timezone, touch: maxTouchPoints > 0 };
+    const desktop = { origin, os, shortSide, longSide: Math.max(width, height), timezone, touch: maxTouchPoints > 0 };
+    if (os !== "macos") return desktop;
+
+    // Safari and Opera GX agreed on the primary language but exposed different lists.
+    return {
+      ...desktop,
+      architecture: readArchitectureComponent(),
+      regional: { language: context.navigator.language?.toLowerCase() ?? null, ...regionalSettings(context) },
+    };
   } catch {
     return null;
   }
@@ -42,9 +56,10 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
 
 export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>) {
   if (!profile) return null;
-  const { origin, os, shortSide, shortSideRange, longSide, timezone, touch } = profile;
-  const fields = os === "ios"
-    ? [origin, os, shortSideRange, timezone, profile.regional]
-    : [origin, os, shortSide, longSide, timezone, touch];
+  const { origin, os, timezone } = profile;
+  const fields: unknown[] = "shortSideRange" in profile
+    ? [origin, os, profile.shortSideRange, timezone, profile.regional]
+    : [origin, os, profile.shortSide, profile.longSide, timezone, profile.touch];
+  if ("architecture" in profile) fields.push(profile.architecture, profile.regional);
   return "fp1_" + sha256Hex(JSON.stringify(fields)).slice(0, 24);
 }
