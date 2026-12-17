@@ -33,7 +33,7 @@ Most bot-detection snippets are copy-pasted checks that rot quickly. The `bot-si
 
 **[Try the live demo](https://okasi.github.io/bot-signal/)**
 
-- [Cross-browser comparison](https://okasi.github.io/bot-signal/#cross-browser) runs simulated Chrome and Safari visits through the engine. Toggle font, screen and IP agreement to see the confidence gauge and device IDs update without changing your own visit history.
+- [Cross-browser comparison](https://okasi.github.io/bot-signal/#comparison) runs simulated Chrome and Safari visits through the engine. Toggle font, screen and IP agreement to see the confidence gauge and device IDs update without changing your own visit history.
 - [Device ID](https://okasi.github.io/bot-signal/#device) lets you compare a repeat visit, clearing the first-party token, and deleting the visitor. The demo keeps its matching database in localStorage. Clearing all site data removes it too.
 - [Protection](https://okasi.github.io/bot-signal/#protect) runs the edge engine in your tab. Try **Low risk**, **Incognito + spoofed canvas**, and **Headless script** on signup to see allow, challenge, and block. Switch to content to compare policies. Simulations use separate in-memory stores.
 - **You** uses real browser signals. The static site has no server-side IP reputation lookup. No account is created.
@@ -391,7 +391,13 @@ The Fetch handler and browser `identify()` and `protect()` results also include
 secret and shared store across requests. Custom stores must persist the optional
 `VisitorRecord.deviceId` and `deviceLinkConfidence` fields and index both
 `d1:` and `dn1:` keys. The static demo
-keeps separate browser-local stores and cannot link browsers.
+keeps a separate store in each browser. To [pair two real browsers](https://okasi.github.io/bot-signal/#cross-browser),
+copy a pairing code in one and paste it into the other within ten minutes.
+The receiving browser checks OS family, screen dimensions, time zone and touch
+before adopting the first device ID. Visitor IDs and storage tokens stay separate.
+This manual demo link carries no automatic confidence. The code includes a
+device ID and a profile checksum. Keep it private and never use it for authentication.
+Forgetting a visitor only clears that browser’s record.
 
 A returning visitor keeps its group. For a new visitor, the engine looks for
 a single group with matching platform, CPU count, screen dimensions, touch,

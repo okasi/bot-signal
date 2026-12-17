@@ -129,7 +129,7 @@ export function demoFetch(scenarioKey, onStep, simulated) {
       url: body.url,
     });
     await persist?.(result.event.visitorId);
-    onStep({ type: "identify", result, durationMs: body.payload.durationMs });
+    onStep({ type: "identify", result, components: body.payload.components, durationMs: body.payload.durationMs });
     return jsonResponse(200, {
       eventId: result.event.eventId,
       visitorId: result.event.visitorId,

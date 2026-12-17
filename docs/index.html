@@ -249,28 +249,61 @@
               <p class="section__kicker">Device intelligence · self-hosted</p>
               <h2 id="device-title">What changes when you switch browsers?</h2>
               <p class="section__desc">
-                A browser can recover its <code>visitorId</code> after a cookie wipe.
-                With cross-browser matching enabled, two visitors can also share a
-                <code>deviceId</code>. Compare the simulated visits below, then try wiping your own token.
-              </p>
-              <p class="section__note" role="note">
-                <span class="section__note-label">Demo server</span>
-                <span>This site is static, so the "server" runs inside this tab: the real
-                <code>bot-signal/edge</code> engine, with its demo database kept in localStorage. Wiping the token leaves that database intact. Clearing all site data or opening a private window starts a separate demo history. In production it runs on your Node, Bun, Deno or
-                Workers backend with your database, and nothing leaves your infrastructure.</span>
+                Each browser has its own demo database. To try two real browsers on this device,
+                copy the pairing code below into the second browser. Automatic matching requires
+                a shared backend. Wiping the token leaves the local database intact.
               </p>
             </div>
             <div class="section__actions">
               <button id="device-wipe" class="btn btn--primary" type="button">Wipe cookie &amp; token, re-identify</button>
               <button id="device-identify" class="btn" type="button">Identify again</button>
-              <button id="device-forget" class="btn btn--danger-ghost" type="button">Forget this device</button>
+              <button id="device-forget" class="btn btn--danger-ghost" type="button">Forget in this browser</button>
             </div>
           </header>
 
-          <section class="device-card comparison" id="cross-browser" aria-labelledby="comparison-title">
+          <div class="device-grid" id="cross-browser">
+            <div class="device-card">
+              <span class="device-card__label">Your device ID</span>
+              <strong class="device-card__id" id="device-id">identifying…</strong>
+              <span class="device-card__meta" id="device-group-confidence"></span>
+              <form id="pair-form" class="pair-form">
+                <label for="pair-code">Pair another browser on this device</label>
+                <span class="device-card__meta">Copy the code from the browser whose device ID you want to keep. Paste it in your other browser and choose Pair. Each keeps its own visitor ID.</span>
+                <button type="button" class="btn" id="pair-copy" disabled>Copy pairing code</button>
+                <div>
+                  <input id="pair-code" aria-label="Pairing code from another browser" type="text" placeholder="Paste pairing code" autocomplete="off" spellcheck="false" maxlength="100" required />
+                  <button class="btn btn--primary" id="pair-submit" disabled>Pair</button>
+                </div>
+                <span id="pair-status" role="status" class="device-card__meta"></span>
+              </form>
+              <span class="device-card__label">Your visitor ID</span>
+              <strong class="device-card__id" id="device-visitor-id">identifying…</strong>
+              <span class="device-card__meta" id="device-match">Running the identification engine</span>
+              <dl class="device-card__stats">
+                <div><dt>Visitor confidence</dt><dd id="device-confidence">–</dd></div>
+                <div><dt>Visits</dt><dd id="device-visits">–</dd></div>
+                <div><dt>Matched by</dt><dd id="device-matched-by">–</dd></div>
+                <div><dt>Suspect score</dt><dd id="device-suspect">–</dd></div>
+              </dl>
+              <h3 class="device-card__subhead">This session</h3>
+              <ol class="device-log" id="device-log" aria-label="Identification history"></ol>
+            </div>
+
+            <div class="device-side">
+              <ul class="smart-list" id="device-smart" aria-label="Smart signals"></ul>
+              <div class="server-code">
+                <div class="server-code__head">
+                  <span>Event your server stores</span>
+                  <button class="copy-mini" data-copy-target="device-json" type="button">Copy</button>
+                </div>
+                <pre class="server-code__scroll"><code id="device-json">{}</code></pre>
+              </div>
+            </div>
+          </div>
+          <section class="device-card comparison" id="comparison" aria-labelledby="comparison-title">
             <div class="comparison__head">
               <div>
-                <span class="device-card__label">Simulation · live engine</span>
+                <span class="device-card__label">Simulation · sample IDs</span>
                 <h3 id="comparison-title">Chrome → Safari</h3>
               </div>
               <div id="comparison-mode" role="group" aria-label="Simulated Safari visit">
@@ -305,36 +338,6 @@
             </div>
             <span class="device-card__meta">Toggle a signal to rerun the match. These simulated visits use a temporary database. Real browsers need a shared backend.</span>
           </section>
-
-          <div class="device-grid">
-            <div class="device-card">
-              <span class="device-card__label">Your device ID</span>
-              <strong class="device-card__id" id="device-id">identifying…</strong>
-              <span class="device-card__meta" id="device-group-confidence"></span>
-              <span class="device-card__label">Your visitor ID</span>
-              <strong class="device-card__id" id="device-visitor-id">identifying…</strong>
-              <span class="device-card__meta" id="device-match">Running the identification engine</span>
-              <dl class="device-card__stats">
-                <div><dt>Visitor confidence</dt><dd id="device-confidence">–</dd></div>
-                <div><dt>Visits</dt><dd id="device-visits">–</dd></div>
-                <div><dt>Matched by</dt><dd id="device-matched-by">–</dd></div>
-                <div><dt>Suspect score</dt><dd id="device-suspect">–</dd></div>
-              </dl>
-              <h3 class="device-card__subhead">This session</h3>
-              <ol class="device-log" id="device-log" aria-label="Identification history"></ol>
-            </div>
-
-            <div class="device-side">
-              <ul class="smart-list" id="device-smart" aria-label="Smart signals"></ul>
-              <div class="server-code">
-                <div class="server-code__head">
-                  <span>Event your server stores</span>
-                  <button class="copy-mini" data-copy-target="device-json" type="button">Copy</button>
-                </div>
-                <pre class="server-code__scroll"><code id="device-json">{}</code></pre>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
