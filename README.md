@@ -383,13 +383,12 @@ import { getFrontendDeviceId } from "bot-signal/browser";
 const deviceId = await getFrontendDeviceId(window);
 ```
 
-The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses the
-former detailed fingerprint as its only frontend `deviceId`. **Migration**
-requires awaiting `getFrontendDeviceId` and replacing `scan.deviceFingerprint`
-with `scan.deviceId`. Old `fp1_` IDs no longer match. Visitor IDs and the
-server matching API are unchanged.
+The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses one
+frontend `deviceId` derived from the normalized profile. This restores
+`fp1_` IDs in place of the browser-dependent `detail1_` values in 2.0.39.
+Visitor IDs and the server matching API are unchanged.
 
-Each reading is scoped to the site origin, OS family, time zone, sorted
+The ID hashes the site origin, OS family, time zone, sorted
 screen dimensions and touch capability. On iOS the profile uses a 32 CSS
 pixel range for the shorter screen side instead of exact dimensions and
 touch capability. Inspect it with `getFrontendDeviceProfile(window)`.
@@ -398,7 +397,8 @@ can collide. Avoid using this ID for authentication, unique counts or blocking.
 
 **Comparing scans**
 
-Both collection functions accept `payload.components` as a second argument
+`getFrontendDeviceId` skips the optional probes. For similarity comparisons,
+`collectFrontendFingerprint` accepts `payload.components` as a second argument
 to reuse audio, canvas and WebGL readings from the same visit.
 
 ```ts
@@ -415,7 +415,7 @@ if (first && second) {
 
 Each scan returns `deviceId`
 and per-signal SHA-256 digests scoped to the device profile. A missing base
-profile or no usable evidence returns `null`. The library sends and stores
+profile returns `null`. The library sends and stores
 nothing for this API. The demo retains the previous scan in memory for
 **Identify again**. Offline audio uses no microphone or speaker.
 
@@ -429,14 +429,10 @@ nothing for this API. The demo retains the previous scan in memory for
 | Regional | Languages, Intl settings, date and number formatting |
 | Media | Six audio and six video codec support checks |
 
-On iOS the device ID uses only touch, math, architecture, languages,
-Intl, regional formats and audio/video codec support. Other readings still contribute to similarity, so
-the hash can stay the same even when the similarity drops. Other platforms
-use all available readings. Changes to included inputs can change the hash.
-The comparison requires at least one matching profile-scoped digest.
-It averages the fraction of matching shared
+The 20 optional readings affect similarity only. For matching device IDs,
+the comparison averages the fraction of matching shared
 readings in each family, giving each comparable family one vote. It ignores
-unavailable readings. Similarity is `null` with no matching readings or fewer
+unavailable readings. Similarity is `null` for different IDs or fewer
 than three shared families. A score of 1 only means the shared evidence agrees.
 Browser updates, privacy settings and different engines can change the result.
 Do not use it as proof of identity or as an automatic blocking rule.

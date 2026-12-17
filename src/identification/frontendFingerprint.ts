@@ -97,9 +97,8 @@ export async function collectFrontendFingerprint(
   context: ExtendedWindow,
   components?: DeviceComponents,
 ): Promise<FrontendFingerprint | null> {
-  const profile = getFrontendDeviceProfile(context);
-  const comparisonScope = frontendIdFromProfile(profile);
-  if (!comparisonScope) return null;
+  const deviceId = await getFrontendDeviceId(context);
+  if (!deviceId) return null;
   const [base, gpu] = await Promise.all([components ?? collectDeviceComponents(context), gpuReadings(context)]);
   const readings: Readings = {
     ...base,
@@ -119,24 +118,17 @@ export async function collectFrontendFingerprint(
     for (const name of names) {
       const value = readings[name];
       if (value && /[^|?]/.test(value)) {
-        signals[name] = sha256Hex(JSON.stringify([comparisonScope, name, value])).slice(0, 24);
+        signals[name] = sha256Hex(JSON.stringify([deviceId, name, value])).slice(0, 24);
       }
     }
   }
-  // Keep rendering, GPU and audio probes for similarity only on iOS.
-  // Even with all probes available, their combined digest varies across loads.
-  let stable = signals;
-  if (profile!.os === "ios") {
-    const { touch, math, architecture, languages, intl, formats, audioCodecs, videoCodecs } = signals;
-    stable = { touch, math, architecture, languages, intl, formats, audioCodecs, videoCodecs };
-  }
-  if (!Object.values(stable).some(Boolean)) return null;
-  return { deviceId: "detail1_" + sha256Hex(JSON.stringify(stable)).slice(0, 24), signals };
+  // Browser-specific probes measure similarity without splitting the profile.
+  return { deviceId, signals };
 }
 
-/** Compute the same device ID as a full scan without returning the readings. */
-export async function getFrontendDeviceId(context: ExtendedWindow, components?: DeviceComponents): Promise<string | null> {
-  return (await collectFrontendFingerprint(context, components))?.deviceId ?? null;
+/** The optional components argument remains accepted for existing callers. */
+export async function getFrontendDeviceId(context: ExtendedWindow, _components?: DeviceComponents): Promise<string | null> {
+  return frontendIdFromProfile(getFrontendDeviceProfile(context));
 }
 
 /** Similarity over shared measurements, never a probability of physical identity. */
@@ -145,11 +137,7 @@ export function compareFrontendFingerprints(a: FrontendFingerprint, b: FrontendF
   const changed: Signal[] = [];
   const unavailable: Signal[] = [];
   const scores: number[] = [];
-  // Every reading already hashes the origin and normalized profile. One
-  // shared digest establishes a common scope even if the overall ID changed.
-  const sameProfile = (Object.keys(a.signals) as Signal[]).some(
-    name => a.signals[name] && a.signals[name] === b.signals[name],
-  );
+  const sameProfile = a.deviceId === b.deviceId;
   for (const names of Object.values(families)) {
     let count = 0;
     let equal = 0;
