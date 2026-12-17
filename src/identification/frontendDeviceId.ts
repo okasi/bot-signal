@@ -9,7 +9,23 @@ function regionalSettings(context: ExtendedWindow) {
   };
 }
 
-/** The synchronous profile before optional macOS and iOS GPU limits are added. */
+// Compare formatting conventions without including the current date or time.
+function iosFormats(context: ExtendedWindow) {
+  try {
+    const intl = context.Intl ?? Intl;
+    const date = intl.DateTimeFormat(undefined, { dateStyle: "short", timeZone: "UTC" })
+      .formatToParts(Date.UTC(2020, 10, 23))
+      .map(part => part.type === "literal" ? part.value.trim() : part.type).join("");
+    const numbers = intl.NumberFormat().formatToParts(1234567.89)
+      .filter(part => part.type === "group" || part.type === "decimal")
+      .map(part => part.value.replace(/\s/g, " ")).join("");
+    return { date, numbers };
+  } catch {
+    return null;
+  }
+}
+
+/** The synchronous profile before font and GPU readings are added. */
 export function getFrontendDeviceProfile(context: ExtendedWindow) {
   try {
     const origin = context.location.origin;
@@ -35,6 +51,7 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
       const regional = {
         languages: readLanguagesComponent(context)?.toLowerCase() ?? null,
         ...regionalSettings(context),
+        formats: iosFormats(context),
       };
       return { origin, os: "ios", shortSideRange: `${lower}-${lower + 31}`, timezone, regional };
     }
@@ -54,7 +71,7 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
   }
 }
 
-export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>, limits: number[] | null = null) {
+export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>, limits: number[] | null = null, fonts: string | null = null) {
   if (!profile) return null;
   const { origin, os, timezone } = profile;
   const fields: unknown[] = "shortSideRange" in profile
@@ -62,5 +79,6 @@ export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDevi
     : [origin, os, profile.shortSide, profile.longSide, timezone, profile.touch];
   if ("architecture" in profile) fields.push(profile.architecture, profile.regional);
   if (limits) fields.push(limits);
+  if (os === "ios" && fonts) fields.push(fonts);
   return "fp1_" + sha256Hex(JSON.stringify(fields)).slice(0, 24);
 }

@@ -42,6 +42,28 @@ describe("frontend fingerprint", () => {
     expect(await getFrontendDeviceId(browser(undefined, { screen: null }))).toBeNull();
   });
 
+  it("distinguishes iOS font availability and format overrides with the same locale", async () => {
+    const phone = (separator: string) => browser(undefined, {
+      Intl: {
+        DateTimeFormat: Intl.DateTimeFormat,
+        NumberFormat: () => ({
+          resolvedOptions: () => Intl.NumberFormat().resolvedOptions(),
+          formatToParts: () => [{ type: "integer", value: "1" }, { type: "group", value: separator },
+            { type: "decimal", value: "." }],
+        }),
+      },
+    });
+    const first = phone(" ");
+    const id = await getFrontendDeviceId(first, components);
+    expect(id).toBeTruthy();
+    expect(await getFrontendDeviceId(phone("\u202f"), components)).toBe(id);
+    expect(await getFrontendDeviceId(phone(","), components)).not.toBe(id);
+    const changed = { ...components, fonts: "other-font-set" };
+    const scan = await collectFrontendFingerprint(first, changed);
+    expect(scan!.deviceId).not.toBe(id);
+    expect(await getFrontendDeviceId(first, changed)).toBe(scan!.deviceId);
+  });
+
   it("uses a canonical feature order and never returns raw signals", async () => {
     const first = (await collectFrontendFingerprint(richContext(), { ...components, audio: "oscillator" }))!;
     const second = await collectFrontendFingerprint(richContext(new Set([...adapter.features].reverse())), { ...components, audio: "oscillator" });
