@@ -9,7 +9,7 @@ function regionalSettings(context: ExtendedWindow) {
   };
 }
 
-/** The synchronous profile before optional macOS GPU limits are added. */
+/** The synchronous profile before optional macOS and iOS GPU limits are added. */
 export function getFrontendDeviceProfile(context: ExtendedWindow) {
   try {
     const origin = context.location.origin;

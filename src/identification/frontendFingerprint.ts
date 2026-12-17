@@ -62,9 +62,13 @@ function gpuReadings(adapter: GPUAdapter | null): Readings {
   };
 }
 
-// Only the limits that agreed in Safari and Opera GX. Reject partial sets
+function usesGpuLimits(os: string | undefined) {
+  return os === "macos" || os === "ios";
+}
+
+// Verified in Safari and Opera GX on macOS and Safari and Brave on iOS. Reject partial sets
 // so missing capabilities never become a separate fingerprint per failure.
-function macLimits(context: ExtendedWindow, adapter: GPUAdapter): number[] | null {
+function appleGpuLimits(context: ExtendedWindow, adapter: GPUAdapter): number[] | null {
   try {
     const gl = context.document.createElement("canvas").getContext("webgl2");
     if (!gl) return null;
@@ -128,7 +132,7 @@ export async function collectFrontendFingerprint(
   const profile = getFrontendDeviceProfile(context);
   if (!profile) return null;
   const [base, adapter] = await Promise.all([components ?? collectDeviceComponents(context), requestAdapter(context)]);
-  const limits = profile.os === "macos" && adapter ? macLimits(context, adapter) : null;
+  const limits = usesGpuLimits(profile.os) && adapter ? appleGpuLimits(context, adapter) : null;
   const deviceId = frontendIdFromProfile(profile, limits)!;
   const readings: Readings = {
     ...base,
@@ -159,8 +163,8 @@ export async function collectFrontendFingerprint(
 /** The optional components argument remains accepted for existing callers. */
 export async function getFrontendDeviceId(context: ExtendedWindow, _components?: DeviceComponents): Promise<string | null> {
   const profile = getFrontendDeviceProfile(context);
-  const adapter = profile?.os === "macos" ? await requestAdapter(context) : null;
-  return frontendIdFromProfile(profile, adapter ? macLimits(context, adapter) : null);
+  const adapter = usesGpuLimits(profile?.os) ? await requestAdapter(context) : null;
+  return frontendIdFromProfile(profile, adapter ? appleGpuLimits(context, adapter) : null);
 }
 
 /** Similarity over shared measurements, never a probability of physical identity. */
