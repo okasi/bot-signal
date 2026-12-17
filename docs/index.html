@@ -249,15 +249,15 @@
               <p class="section__kicker">Device intelligence · self-hosted</p>
               <h2 id="device-title">What changes when you switch browsers?</h2>
               <p class="section__desc">
-                Each browser has its own demo database. To try two real browsers on this device,
-                copy the pairing code below into the second browser. Automatic matching requires
-                a shared backend. Wiping the token leaves the local database intact.
+                Open this page in another browser on the same display. Both browsers calculate
+                the device ID automatically from the OS family, screen dimensions, time zone and
+                touch support. Each browser keeps its own visitor history.
               </p>
             </div>
             <div class="section__actions">
               <button id="device-wipe" class="btn btn--primary" type="button">Wipe cookie &amp; token, re-identify</button>
               <button id="device-identify" class="btn" type="button">Identify again</button>
-              <button id="device-forget" class="btn btn--danger-ghost" type="button">Forget in this browser</button>
+              <button id="device-forget" class="btn btn--danger-ghost" type="button">Reset visitor history</button>
             </div>
           </header>
 
@@ -266,16 +266,6 @@
               <span class="device-card__label">Your device ID</span>
               <strong class="device-card__id" id="device-id">identifying…</strong>
               <span class="device-card__meta" id="device-group-confidence"></span>
-              <form id="pair-form" class="pair-form">
-                <label for="pair-code">Pair another browser on this device</label>
-                <span class="device-card__meta">Copy the code from the browser whose device ID you want to keep. Paste it in your other browser and choose Pair. Each keeps its own visitor ID.</span>
-                <button type="button" class="btn" id="pair-copy" disabled>Copy pairing code</button>
-                <div>
-                  <input id="pair-code" aria-label="Pairing code from another browser" type="text" placeholder="Paste pairing code" autocomplete="off" spellcheck="false" maxlength="100" required />
-                  <button class="btn btn--primary" id="pair-submit" disabled>Pair</button>
-                </div>
-                <span id="pair-status" role="status" class="device-card__meta"></span>
-              </form>
               <span class="device-card__label">Your visitor ID</span>
               <strong class="device-card__id" id="device-visitor-id">identifying…</strong>
               <span class="device-card__meta" id="device-match">Running the identification engine</span>
@@ -293,7 +283,7 @@
               <ul class="smart-list" id="device-smart" aria-label="Smart signals"></ul>
               <div class="server-code">
                 <div class="server-code__head">
-                  <span>Event your server stores</span>
+                  <span>Local event with frontend fingerprint</span>
                   <button class="copy-mini" data-copy-target="device-json" type="button">Copy</button>
                 </div>
                 <pre class="server-code__scroll"><code id="device-json">{}</code></pre>
@@ -336,7 +326,7 @@
                 <button type="button" value="network" aria-pressed="true">IP address</button>
               </div>
             </div>
-            <span class="device-card__meta">Toggle a signal to rerun the match. These simulated visits use a temporary database. Real browsers need a shared backend.</span>
+            <span class="device-card__meta">Toggle a signal to rerun the match. These simulated visits use a temporary database. This example uses server matching with a shared store. The live fingerprint above runs entirely in your browser.</span>
           </section>
         </div>
       </section>

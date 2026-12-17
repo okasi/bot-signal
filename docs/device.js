@@ -3,30 +3,6 @@ import { browserComparison, DEMO_ENDPOINT, demoFetch, loadDemoServer } from "./d
 import { $ } from "./ui.js";
 
 let lastEvent;
-let pairingCode;
-let profile;
-
-// Only the random device ID and a short-lived profile checksum leave this
-// browser via explicit copy. Never transfer a storage token or visitor record.
-function pairingProfile(components) {
-  const os = components.browser?.split("/")[1];
-  const screenSize = components.screen?.split("x").slice(0, 2).join("x");
-  const fields = [os, screenSize, components.timezone, components.touch];
-  return fields.every(Boolean) && os !== "other" ? fields : null;
-}
-
-async function makeCode(deviceId, expires, fields) {
-  const prefix = `bs1.${deviceId}.${expires}`;
-  const bytes = new TextEncoder().encode(JSON.stringify([prefix, ...fields]));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return prefix + "." + Array.from(hash.slice(0, 12), (value) => value.toString(16).padStart(2, "0")).join("");
-}
-
-function setBusy(busy) {
-  for (const id of ["device-identify", "device-wipe", "device-forget"]) $(id).disabled = busy;
-  $("pair-submit").disabled = busy || !profile;
-  $("pair-copy").disabled = busy || !pairingCode;
-}
 
 function formatTime(timestamp) {
   return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -70,7 +46,7 @@ function renderSmartSignals(signals) {
   );
 }
 
-function renderDevice(event, note, paired) {
+function renderDevice(event, note) {
   const previous = lastEvent;
   lastEvent = event;
 
@@ -79,14 +55,12 @@ function renderDevice(event, note, paired) {
   id.classList.remove("is-flash");
   void id.offsetWidth;
   id.classList.add("is-flash");
-  $("device-id").textContent = event.deviceId;
-  $("device-group-confidence").textContent = paired
-    ? "Manually paired · no automatic confidence score"
-    : event.deviceConfidence
-      ? `Local signal agreement · ${Math.round(event.deviceConfidence * 100)}% · this browser only`
-      : "Local device ID · this browser only";
-  $("hero-stat-visitor").textContent = event.deviceId.slice(0, 8);
-  $("hero-stat-visitor").title = event.deviceId;
+  $("device-id").textContent = event.deviceId ?? "unavailable";
+  $("device-group-confidence").textContent = event.deviceId
+    ? "Calculated in this browser · similar devices can share this ID"
+    : "This browser did not expose enough signals for a device fingerprint.";
+  $("hero-stat-visitor").textContent = event.deviceId?.slice(0, 12) ?? "–";
+  $("hero-stat-visitor").title = event.deviceId ?? "";
 
   const meta = $("device-match");
   const sameAfterWipe = note === "wipe" && previous && previous.visitorId === event.visitorId;
@@ -106,7 +80,7 @@ function renderDevice(event, note, paired) {
   const time = document.createElement("time");
   time.textContent = formatTime(event.timestamp);
   const what = document.createElement("span");
-  const label = { wipe: "after wipe", forget: "after forget", load: "page load", pair: "paired" }[note] ?? "again";
+  const label = note === "wipe" ? "after wipe" : note === "forget" ? "after forget" : note === "load" ? "page load" : "again";
   const shortId = document.createElement("code");
   shortId.textContent = event.visitorId.slice(0, 12) + "…";
   what.append(label + " · ", shortId, " via " + event.matchedBy);
@@ -114,7 +88,7 @@ function renderDevice(event, note, paired) {
   if (previous) {
     const same = previous.visitorId === event.visitorId;
     verdict.className = same ? "same" : "changed";
-    verdict.textContent = same ? "same visitor" : "new visitor";
+    verdict.textContent = same ? "same ID" : "new ID";
   } else {
     verdict.textContent = `${Math.round(event.confidence * 100)}%`;
   }
@@ -125,88 +99,26 @@ function renderDevice(event, note, paired) {
 }
 
 export async function runIdentify(note) {
-  setBusy(true);
-  $("pair-status").textContent = "";
-  pairingCode = null;
-  profile = null;
+  const buttons = ["device-identify", "device-wipe", "device-forget"].map($);
+  buttons.forEach((button) => (button.disabled = true));
   let captured = null;
   try {
     await identify(window, {
       endpoint: DEMO_ENDPOINT,
       fetch: demoFetch("you", (step) => {
-        if (step.type === "identify") captured = step;
+        if (step.type === "identify") captured = step.result.event;
       }),
     });
-    if (captured) {
-      const { event } = captured.result;
-      const { intel } = await loadDemoServer();
-      const record = await intel.getVisitor(event.visitorId);
-      renderDevice(event, note, record?.deviceLinkConfidence === 0);
-      profile = pairingProfile(captured.components);
-      if (profile) pairingCode = await makeCode(event.deviceId, Date.now() + 600000, profile);
-      if (!pairingCode) $("pair-status").textContent = "Not enough device signals to pair browsers.";
-    }
+    if (captured) renderDevice(captured, note);
   } catch (error) {
     $("device-id").textContent = "unavailable";
+    $("device-group-confidence").textContent = "";
     $("device-visitor-id").textContent = "unavailable";
     $("device-match").textContent = `The identification engine could not load here (${error.message}).`;
   } finally {
-    setBusy(false);
+    buttons.forEach((button) => (button.disabled = false));
   }
 }
-
-$("pair-copy").addEventListener("click", async () => {
-  const status = $("pair-status");
-  if (Number(pairingCode.split(".")[2]) <= Date.now()) {
-    status.textContent = "Choose Identify again to refresh the expired code.";
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(pairingCode);
-    status.textContent = "Copied. Paste in your other browser before " + formatTime(Number(pairingCode.split(".")[2])) + ".";
-  } catch {
-    $("pair-code").value = pairingCode;
-    $("pair-code").select();
-    status.textContent = "Copy the selected code manually.";
-  }
-});
-
-$("pair-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const status = $("pair-status");
-  if (!profile || $("pair-submit").disabled) return;
-  const code = $("pair-code").value.trim();
-  const match = /^bs1\.([A-Za-z0-9_-]{20})\.(\d{13})\.[a-f0-9]{24}$/.exec(code);
-  if (!match || Number(match[2]) <= Date.now() || Number(match[2]) > Date.now() + 600000) {
-    status.textContent = "Invalid or expired code. Copy a fresh code from your other browser.";
-    return;
-  }
-  if (match[1] === lastEvent.deviceId) {
-    status.textContent = "This browser already uses that device ID.";
-    return;
-  }
-  setBusy(true);
-  try {
-    if (await makeCode(match[1], match[2], profile) !== code) {
-      status.textContent = "Code or device mismatch. Check the screen, OS, time zone and touch settings.";
-      return;
-    }
-    const { store, persist } = await loadDemoServer();
-    const record = await store.getVisitor(lastEvent.visitorId);
-    if (!record) throw new Error("Missing visitor");
-    await store.saveVisitor({ ...record, deviceId: match[1], deviceLinkConfidence: 0 });
-    await persist(record.visitorId);
-    $("pair-code").value = "";
-    await runIdentify("pair");
-    status.textContent = lastEvent.deviceId === match[1]
-      ? "Paired. The device ID matches your other browser."
-      : "Pairing failed. Identify again and retry.";
-  } catch {
-    status.textContent = "Pairing failed. Identify again and retry.";
-  } finally {
-    setBusy(false);
-  }
-});
 
 function wipeClientIdentifiers() {
   try {
