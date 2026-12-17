@@ -1032,6 +1032,38 @@ export function isCanvasTampered(context: ExtendedWindow): boolean {
   }
 }
 
+/**
+ * Stable, sparse one-step edits to a flat opaque fill. Uniform colour shifts
+ * and random noise belong to different checks. Privacy tools can do this too.
+ */
+export function hasSparseCanvasNoise(context: ExtendedWindow): boolean {
+  try {
+    const canvas = context.document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    ctx.fillStyle = "#61829a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const read = () => ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const data = read();
+    if (data.length !== canvas.width * canvas.height * 4) return false;
+    const expected = [97, 130, 154, 255];
+    let edits = 0;
+    for (let i = 0; i < data.length; i++) {
+      const delta = Math.abs(data[i] - expected[i % 4]);
+      if (delta > 1) return false;
+      edits += delta;
+    }
+    // Require multiple edits, but fewer than 1% of all channels.
+    if (edits < 3 || edits >= data.length / 100) return false;
+    const repeat = read();
+    return data.every((value, i) => value === repeat[i]);
+  } catch {
+    return false;
+  }
+}
+
 const CANVAS_PROBE_WIDTH = 64;
 const CANVAS_PROBE_HEIGHT = 24;
 

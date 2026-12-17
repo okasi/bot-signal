@@ -527,6 +527,7 @@ applications can reuse those global names.
 | `isSuspiciousHardware` | 0.3 | `deviceMemory` off the power-of-two grid, or an impossible CPU count |
 | `isZeroConnectionRtt` | 0.2 | Zero Network Information RTT outside Android |
 | `isDefaultAutomationViewport` | 0.2 | 800×600 or 1280×720 screen/viewport default |
+| `hasSparseCanvasNoise` | 0.25 | Repeated reads of a solid fill show the same scattered one-step changes. Privacy tools can do this too. |
 | `isCanvasTampered` | 0.2 | Deterministic canvas pixel moves more than ±8 per channel on readback |
 | `isShaderF16Supported` | 0.3 | Async — missing WebGPU `shader-f16` on Chromium |
 | `isCdpDetected` | 0.25 | Async — CDP serialized an `Error` object (deduplicated with worker CDP) |
@@ -918,6 +919,7 @@ npx playwright install chromium  # once, for actual Playwright tests
 npm test                          # unit tests
 npm run test:coverage             # unit tests + 100% coverage gate
 npm run test:patchright           # real Chromium via patchright
+npm run test:cloakbrowser         # optional local CloakBrowser regression test (needs a display)
 npm run test:playwright           # actual Playwright, headed + headless Chromium
 npm run build
 npm run lint:package              # publint + Are The Types Wrong
@@ -925,6 +927,20 @@ npm run lint:deadcode             # Knip checks unused files, exports and depend
 npm run check                     # typecheck + Knip + coverage + both browser suites + build + package lint
 npm run build:site                # generate the GitHub Pages artifact in .pages/
 ```
+
+The optional CloakBrowser test runs the npm wrapper in headed and headless
+modes against two local origins. Use a configured CloakBrowser installation
+or set `CLOAKBROWSER_BINARY_PATH` to an existing supported executable.
+The wrapper's current browser download requires a license key.
+
+On macOS, `cloakbrowser@0.8.1` with Chromium 145 produced stable sparse
+canvas edits and inconsistent speech voices. Together they score 0.5125.
+Use `detectInstantClientAsync()` or `isHumanAsync()` for this combination.
+The synchronous check alone can miss it. The demo on page load and
+`collectDeviceSignals()` follow up with async checks when sparse edits
+occur below threshold. Attribution stays low confidence under
+`browser-automation` with possible CloakBrowser in the evidence. Other
+profiles and versions can produce different results.
 
 The Playwright suite runs detection in ordinary page scripts and verifies
 `isHuman()` and `isHumanAsync()` return `false` for stock headed and headless

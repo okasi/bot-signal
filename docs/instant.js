@@ -37,6 +37,7 @@ const CHECKS = [
   ["isDefaultAutomationViewport", "Screen or viewport matches an untouched automation default", "bad"],
   ["isSuspiciousHardware", "CPU and device-memory values are implausible or contradictory", "bad"],
   ["isZeroConnectionRtt", "Network Information reports zero RTT outside Android", "bad"],
+  ["hasSparseCanvasNoise", "A solid canvas fill contains scattered, repeatable one-step edits", "bad"],
   ["isCanvasTampered", "A deterministic canvas pixel moved beyond display-pipeline tolerance on readback", "bad"],
   ["isUserAgentValid", "User agent has the Mozilla prefix and no known bot, scripting, or automation token", "good"],
   ["isWebGLSupported", "A WebGL context can be created (headless Chromium 139+ has none)", "good"],
@@ -182,6 +183,7 @@ function scoreText(result) {
 function automationText(result) {
   const assessment = result.automation;
   if (!assessment?.isAutomated) return "";
+  if (result.hasSparseCanvasNoise && result.isVoiceListInconsistent && assessment.confidence === "low") return " · possible CloakBrowser (low confidence)";
   return ` · likely ${assessment.kind} (${assessment.confidence} confidence)`;
 }
 
@@ -225,8 +227,9 @@ function applyInstant(result, detailWhenOk, detailWhenBad) {
   );
 }
 
-export function runInstant(detail = "") {
+export function runInstant(detail = "", followUp = false) {
   const result = detectInstantClient(window);
+  if (followUp && result.hasSparseCanvasNoise && result.isLegitClient) return runAsync();
   const { triggered, softCount } = countFlags(result);
   const passDetail =
     triggered === 0

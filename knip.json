@@ -2,7 +2,7 @@
   "entry": [
     "src/{index,browser,server,edge}.ts",
     "docs/app.js",
-    "scripts/{build-og-image,smoke-patchright}.ts",
+    "scripts/{build-og-image,smoke-patchright,smoke-cloakbrowser}.ts",
     "test/types/instant-compatibility.ts"
   ],
   "project": ["src/**/*.ts", "scripts/**/*.ts", "docs/**/*.js", "test/**/*.ts", "*.ts"]

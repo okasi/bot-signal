@@ -136,6 +136,7 @@ export interface InstantClientResult {
   isSuspiciousHardware: boolean;
   isZeroConnectionRtt: boolean;
   isCanvasTampered: boolean;
+  hasSparseCanvasNoise: boolean;
   isEngineInconsistent: boolean;
   isGpuPlatformMismatch: boolean;
   isMediaQueryInconsistent: boolean;
@@ -176,6 +177,7 @@ type ExtendedInstantCheck =
   | "isSuspiciousHardware"
   | "isZeroConnectionRtt"
   | "isCanvasTampered"
+  | "hasSparseCanvasNoise"
   | "isEngineInconsistent"
   | "isGpuPlatformMismatch"
   | "isMediaQueryInconsistent"
