@@ -1,5 +1,5 @@
 import { getPropertySafely } from "../checks.js";
-import { detectInstantClient } from "../detectInstantClient.js";
+import { detectInstantClient, detectInstantClientAsync } from "../detectInstantClient.js";
 import type { ExtendedWindow } from "../types.js";
 import { solveChallenge, type ChallengeLike, type SolveOptions } from "./challenge.js";
 import { collectDeviceComponents } from "./components.js";
@@ -69,7 +69,10 @@ export async function collectDeviceSignals(
   context: ExtendedWindow,
 ): Promise<DeviceSignalsPayload> {
   const startedAt = now(context);
-  const instant = detectInstantClient(context);
+  const sync = detectInstantClient(context);
+  const instant = sync.hasSparseCanvasNoise && sync.isLegitClient
+    ? await detectInstantClientAsync(context)
+    : sync;
   const [components, smartSignals] = await Promise.all([
     collectDeviceComponents(context),
     collectClientSmartSignals(context, instant),

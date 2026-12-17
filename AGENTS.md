@@ -92,6 +92,7 @@ npm install
 npm run typecheck
 npm test                    # unit tests (vitest, mocked window)
 npm run test:coverage       # unit tests + 100% coverage gate
+npm run test:cloakbrowser   # optional smoke test with a configured CloakBrowser installation
 npm run test:patchright     # browser tests (patchright + real Chromium)
 npm run test:playwright     # browser tests (actual Playwright, headed + headless Chromium)
 npm run test:all            # unit + patchright + playwright
@@ -249,6 +250,7 @@ server 0.5.
 - Browser instant unit tests mock `window` / `navigator` with prototype-based `webdriver`
 - Patchright tests (`test/patchright/`) run detection in real Chromium via `test/helpers/patchright-harness.ts`; `runInstantDetection(page, { scoreThreshold })` passes options through
 - Playwright tests (`test/playwright/`) use the actual `playwright` package with stock headed/headless Chromium, a real exposed binding, and the demo UI including copied diagnostics. Detection runs in ordinary page scripts and results are read from a DOM attribute, so Playwright evaluation stacks cannot influence the detector. Both browser suites are excluded from unit coverage and included in `npm run check` and CI; the Playwright suite also has a dedicated Windows CI job.
+- `scripts/smoke-cloakbrowser.ts` runs page-owned async detection across two loopback origins, headed and headless. Keep it separate from CI because the current binary requires a license.
 - GeoIP tests call real `lookup("8.8.8.8")` — requires `doc999tor-fast-geoip` data in node_modules
 
 ## Package publishing

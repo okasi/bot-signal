@@ -10,6 +10,6 @@ $("footer-ua").textContent = "bot-signal " + VERSION + " · " + navigator.userAg
 
 // small delay so the radar sweep reads as a scan
 setTimeout(() => {
-  runInstant();
+  runInstant("", true);
   runIdentify("load");
 }, 650);

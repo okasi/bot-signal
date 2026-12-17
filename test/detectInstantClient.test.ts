@@ -1145,3 +1145,48 @@ describe("isHumanAsync", () => {
     await expect(isHumanAsync(context)).resolves.toBe(false);
   });
 });
+
+describe("sparse canvas noise", () => {
+  function context(edits: number, unstable = false, delta = 1) {
+    const pixels = new Uint8ClampedArray(128 * 64 * 4);
+    for (let i = 0; i < pixels.length; i += 4) pixels.set([97, 130, 154, 255], i);
+    for (let i = 0; i < edits; i++) pixels[i * 4] += delta;
+    const repeat = pixels.slice();
+    if (unstable) repeat[0]++;
+    const ctx = {
+      fillRect: vi.fn(),
+      getImageData: vi.fn().mockReturnValueOnce({ data: pixels }).mockReturnValue({ data: repeat }),
+    };
+    return createMockContext({
+      navigator: {
+        gpu: { requestAdapter: vi.fn().mockResolvedValue({ features: new Set(["shader-f16"]) }) },
+        userAgentData: { brands: [{ brand: "Google Chrome", version: "121" }, { brand: "Not A Brand", version: "99" }] },
+      } as ExtendedWindow["navigator"],
+      speechSynthesis: { getVoices: () => [{ name: "Local" }] } as unknown as SpeechSynthesis,
+      document: { createElement: () => ({
+        getContext(type: string) { return type === "2d" ? (this.width === 128 ? ctx : null) : createWebGLContext(); },
+        width: 0,
+      }) } as unknown as Document,
+    });
+  }
+
+  it("only attributes a possible CloakBrowser match with corroborating voice evidence", async () => {
+    const sync = detectInstantClient(context(10));
+    expect(sync.hasSparseCanvasNoise).toBe(true);
+    expect(sync.isLegitClient).toBe(true);
+    expect(sync.automation.isAutomated).toBe(false);
+    const result = await detectInstantClientAsync(context(10));
+    expect(result.isLegitClient).toBe(false);
+    expect(result.automation).toMatchObject({ isAutomated: true, kind: "browser-automation", confidence: "low" });
+    expect(result.automation.evidence.join(" ")).toContain("possible CloakBrowser");
+    const voiceOnly = await detectInstantClientAsync(context(0));
+    expect(voiceOnly.isLegitClient).toBe(true);
+    expect(voiceOnly.automation.isAutomated).toBe(false);
+  });
+
+  it("ignores unstable, dense, isolated and large changes", () => {
+    for (const sample of [context(10, true), context(400), context(1), context(5, false, 9)]) {
+      expect(detectInstantClient(sample).hasSparseCanvasNoise).toBe(false);
+    }
+  });
+});

@@ -15,6 +15,7 @@ import {
   getPropertySafely,
   hasWebGlContext,
   isCanvasNoiseInjected,
+  hasSparseCanvasNoise,
   isCanvasTampered,
   isChromeDriver,
   isDefaultAutomationViewport,
@@ -138,6 +139,7 @@ const INSTANT_SIGNAL_SPECS: InstantSignalSpec[] = [
   { id: "isSuspiciousHardware", description: "CPU and device-memory values are implausible or contradictory", weight: 0.3, confidence: "low" },
   { id: "isZeroConnectionRtt", description: "Network Information reports a zero RTT outside Android", weight: 0.2, confidence: "low" },
   { id: "isDefaultAutomationViewport", description: "Screen or viewport matches a common automation default", weight: 0.2, confidence: "low" },
+  { id: "hasSparseCanvasNoise", description: "Stable sparse edits on a solid canvas fill", weight: 0.25, confidence: "low" },
   { id: "isCanvasTampered", description: "A deterministic canvas pixel was modified on readback", weight: 0.2, confidence: "low" },
 ];
 
@@ -270,6 +272,7 @@ function detectSync(context: ExtendedWindow): BooleanChecks {
     isScreenGeometryInconsistent: isScreenGeometryInconsistent(context),
     isMissingProprietaryCodecs: isMissingProprietaryCodecs(context),
     isCanvasNoiseInjected: isCanvasNoiseInjected(context),
+    hasSparseCanvasNoise: hasSparseCanvasNoise(context),
     isTimezoneInconsistent: isTimezoneInconsistent(context),
     isMissingGreaseBrand: isMissingGreaseBrand(context),
   };
@@ -447,6 +450,13 @@ function classifyInstantAutomation(
       evidence,
       [...alternatives],
     );
+  }
+
+  if (isChromium && checks.hasSparseCanvasNoise &&
+      signals.some((signal) => signal.id === "isVoiceListInconsistent" && signal.triggered)) {
+    return createAutomationAssessment(true, "browser-automation", "low", [
+      "Stable sparse canvas edits and inconsistent speech voices (possible CloakBrowser)",
+    ]);
   }
 
   return createAutomationAssessment(false, "unknown", "low", []);

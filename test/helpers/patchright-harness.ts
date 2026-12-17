@@ -47,6 +47,7 @@ export const INSTANT_RESULT_KEYS = [
   "isSuspiciousHardware",
   "isZeroConnectionRtt",
   "isCanvasTampered",
+  "hasSparseCanvasNoise",
   "isEngineInconsistent",
   "isGpuPlatformMismatch",
   "isMediaQueryInconsistent",

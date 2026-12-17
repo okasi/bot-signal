@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/detectInstantClient.js", () => ({
-  detectInstantClient: () => ({
+  detectInstantClientAsync: () => ({
+    suspicionScore: 0.5125,
+    signals: [{ id: "isVoiceListInconsistent", triggered: true }],
+    automation: { kind: "browser-automation" },
+  }),
+  detectInstantClient: vi.fn(() => ({
     suspicionScore: 0.2,
     signals: [
       { id: "isNativeFunctionTampered", triggered: true },
       { id: "isEmptyPlugins", triggered: false },
     ],
     automation: { kind: "unknown" },
-  }),
+  })),
 }));
 
+import { detectInstantClient } from "../src/detectInstantClient.js";
 import {
   collectDeviceComponents,
   readArchitectureComponent,
@@ -441,5 +447,16 @@ describe("protect", () => {
     globalThis.fetch = vi.fn().mockResolvedValue(new Response("", { status: 500 }));
     await expect(protect(createWindow(), { endpoint: "/x", action: "api" })).rejects.toThrow(/protect failed: HTTP 500/);
     globalThis.fetch = original;
+  });
+});
+
+it("checks for corroborating evidence before reporting sparse canvas noise", async () => {
+  const context = createWindow();
+  vi.mocked(detectInstantClient).mockReturnValueOnce({
+    ...detectInstantClient(context), hasSparseCanvasNoise: true, isLegitClient: true,
+  });
+  const payload = await collectDeviceSignals(context);
+  expect(payload.detection).toEqual({
+    suspicionScore: 0.5125, signals: ["isVoiceListInconsistent"], automationKind: "browser-automation",
   });
 });
