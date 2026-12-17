@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type BrowserContext } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestServer, type TestServer } from "../helpers/test-server.js";
 import { detectServerClient } from "../../src/edge.js";
@@ -47,6 +47,17 @@ async function detectInPage(browser: Browser | BrowserContext, baseUrl: string):
   } finally {
     await page.close();
   }
+}
+
+async function serveDemoBundles(page: Page) {
+  await page.route("**/docs/browser.js*", (route) => route.fulfill({
+    path: fileURLToPath(new URL("../../dist/browser.js", import.meta.url)),
+    contentType: "text/javascript",
+  }));
+  await page.route("**/docs/edge.js*", (route) => route.fulfill({
+    path: fileURLToPath(new URL("../../dist/edge.js", import.meta.url)),
+    contentType: "text/javascript",
+  }));
 }
 
 describe("actual Playwright Chromium detection in page scripts", () => {
@@ -104,19 +115,59 @@ describe("actual Playwright Chromium detection in page scripts", () => {
     }
   });
 
+  it("pairs two existing browser stores without transferring visitor identity", async () => {
+    const browser = await chromium.launch();
+    try {
+      const first = await browser.newPage({ permissions: ["clipboard-read", "clipboard-write"] });
+      const second = await browser.newPage();
+      for (const page of [first, second]) {
+        await serveDemoBundles(page);
+        await page.goto(`${server.baseUrl}/docs/index.html#cross-browser`);
+        await page.locator("#pair-copy:enabled").waitFor();
+      }
+      const source = await first.locator("#device-id").textContent();
+      const original = await second.locator("#device-id").textContent();
+      const visitor = await second.locator("#device-visitor-id").textContent();
+      expect(original).not.toBe(source);
+      await first.bringToFront();
+      await first.locator("#pair-copy").click();
+      await first.locator("#pair-status").filter({ hasText: "Copied" }).waitFor();
+      const code = await first.evaluate(() => navigator.clipboard.readText());
+      expect(code).not.toContain(await first.locator("#device-visitor-id").textContent());
+      await second.bringToFront();
+      const submit = async (value: string, message: string) => {
+        await second.locator("#pair-code").fill(value);
+        await second.locator("#pair-submit").click();
+        await second.locator("#pair-status").filter({ hasText: message }).waitFor();
+      };
+      await submit(code.replace(/\.\d{13}\./, ".1000000000000."), "expired");
+      await submit(code.slice(0, -1) + (code.endsWith("a") ? "b" : "a"), "mismatch");
+      expect(await second.locator("#device-id").textContent()).toBe(original);
+      await submit(code, "Paired.");
+      await second.reload();
+      await second.locator("#pair-copy:enabled").waitFor();
+      expect(await second.locator("#device-group-confidence").textContent()).toContain("Manually paired");
+      expect(await second.locator("#device-id").textContent()).toBe(source);
+      await second.locator("#device-wipe").click();
+      await second.locator("#device-log li").nth(1).waitFor();
+      expect(await second.locator("#device-id").textContent()).toBe(source);
+      expect(await second.locator("#device-visitor-id").textContent()).toBe(visitor);
+      expect(JSON.parse(await second.locator("#device-json").innerText()).deviceId).toBe(source);
+      await second.locator("#device-forget").click();
+      await second.locator("#device-log li").nth(2).waitFor();
+      expect(await second.locator("#device-id").textContent()).not.toBe(source);
+      expect(await first.locator("#device-id").textContent()).toBe(source);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("shows automation in the demo and copies the actual detection details", async () => {
     const browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
     try {
       const page = await context.newPage();
-      await page.route("**/docs/browser.js*", (route) => route.fulfill({
-        path: fileURLToPath(new URL("../../dist/browser.js", import.meta.url)),
-        contentType: "text/javascript",
-      }));
-      await page.route("**/docs/edge.js*", (route) => route.fulfill({
-        path: fileURLToPath(new URL("../../dist/edge.js", import.meta.url)),
-        contentType: "text/javascript",
-      }));
+      await serveDemoBundles(page);
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(`${server.baseUrl}/docs/index.html`);
