@@ -46,11 +46,24 @@ describe("frontend fingerprint", () => {
     expect(JSON.stringify(first)).not.toMatch(/Example|timestamp-query|oscillator/);
     const changed = (await collectFrontendFingerprint(richContext(new Set(["shader-f16"]), 0.4), components))!;
     expect(changed.deviceId).toBe(first.deviceId);
-    expect(changed.deviceFingerprint).not.toBe(first.deviceFingerprint);
+    expect(changed.deviceFingerprint).toBe(first.deviceFingerprint);
     const comparison = compareFrontendFingerprints(first, changed);
     expect(comparison.changed).toEqual(["gpuFeatures", "filterResponse"]);
     expect(comparison.unavailable).toContain("audio");
     expect(comparison.similarity).toBeCloseTo((2 / 3 + 0 + 1 + 1) / 4);
+  });
+
+  it("isolates iOS reload noise while retaining stable distinctions and desktop behavior", async () => {
+    const scan = (canvas: string, languages: string, context = browser()) =>
+      collectFrontendFingerprint(context, { ...components, canvas, languages });
+    const first = (await scan("pixels1", "en", richContext()))!;
+    const reload = (await scan("pixels2", "en", richContext()))!;
+    expect(reload.deviceFingerprint).toBe(first.deviceFingerprint);
+    expect(compareFrontendFingerprints(first, reload).changed).toEqual(["canvas"]);
+    expect((await scan("pixels2", "fr", richContext()))!.deviceFingerprint).not.toBe(first.deviceFingerprint);
+    const desktop = browser(undefined, { navigator: { userAgent: "Windows NT", maxTouchPoints: 0 } });
+    expect((await scan("a", "en", desktop))!.deviceFingerprint)
+      .not.toBe((await scan("b", "en", desktop))!.deviceFingerprint);
   });
 
   it("keeps other measurements when an API fails or returns invalid data", async () => {

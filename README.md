@@ -437,7 +437,11 @@ nothing for this API. The demo retains the previous scan in memory for
 | Regional | Languages, Intl settings, date and number formatting |
 | Media | Six audio and six video codec support checks |
 
-A change to any reading or its availability can change the detailed hash.
+On iOS the detailed hash uses only touch, math, architecture, languages,
+Intl, regional formats and audio/video codec support. Existing iOS hashes
+change once on upgrade. Other readings still contribute to similarity, so
+the hash can stay the same even when the similarity drops. Other platforms
+use all available readings. Changes to included inputs can change the hash.
 For equal base IDs, the comparison averages the fraction of matching shared
 readings in each family, giving each comparable family one vote. It ignores
 unavailable readings. Similarity is `null` for different base profiles or fewer
