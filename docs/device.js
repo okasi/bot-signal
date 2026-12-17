@@ -1,4 +1,4 @@
-import { identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
+import { getFrontendDeviceProfile, identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
 import { browserComparison, DEMO_ENDPOINT, demoFetch, loadDemoServer } from "./demo-server.js";
 import { $ } from "./ui.js";
 
@@ -59,6 +59,10 @@ function renderDevice(event, note) {
   $("device-group-confidence").textContent = event.deviceId
     ? "Calculated in this browser · similar devices can share this ID"
     : "This browser did not expose enough signals for a device fingerprint.";
+  const profile = getFrontendDeviceProfile(window);
+  $("device-inputs").textContent = profile
+    ? JSON.stringify(profile, null, 2)
+    : "Required inputs unavailable";
   $("hero-stat-visitor").textContent = event.deviceId?.slice(0, 12) ?? "–";
   $("hero-stat-visitor").title = event.deviceId ?? "";
 

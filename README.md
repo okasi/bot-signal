@@ -386,6 +386,11 @@ const deviceId = getFrontendDeviceId(window);
 The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses this
 synchronous function on every visit. It hashes the site origin, OS family,
 sorted screen dimensions in CSS pixels, time zone and touch capability.
+On iOS the profile uses the origin, OS family, shorter screen side and time
+zone. This keeps mobile and desktop browsing modes consistent when height
+or touch reporting differs. Existing iOS fingerprints change once with this
+update. Use `getFrontendDeviceProfile(window)` to compare normalized inputs
+between browsers or expand **Compare fingerprint inputs** in the demo.
 It returns `null` if required signals are unavailable. No shared storage,
 network request or user action is needed. Resetting the visitor history
 changes the visitor ID and leaves the fingerprint reproducible.

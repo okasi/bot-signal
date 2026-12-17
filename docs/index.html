@@ -251,7 +251,7 @@
               <p class="section__desc">
                 Open this page in another browser on the same display. Both browsers calculate
                 the device ID automatically from the OS family, screen dimensions, time zone and
-                touch support. Each browser keeps its own visitor history.
+                touch support. On iOS only the shorter screen side, OS and time zone are used for this site. Each browser keeps its own visitor history.
               </p>
             </div>
             <div class="section__actions">
@@ -266,6 +266,10 @@
               <span class="device-card__label">Your device ID</span>
               <strong class="device-card__id" id="device-id">identifying…</strong>
               <span class="device-card__meta" id="device-group-confidence"></span>
+              <details class="device-inputs">
+                <summary>Compare fingerprint inputs</summary>
+                <pre id="device-inputs"></pre>
+              </details>
               <span class="device-card__label">Your visitor ID</span>
               <strong class="device-card__id" id="device-visitor-id">identifying…</strong>
               <span class="device-card__meta" id="device-match">Running the identification engine</span>
