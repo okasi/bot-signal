@@ -33,14 +33,6 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
   }
 }
 
-/**
- * Stateless, origin-scoped profile fingerprint. Identical configurations
- * collide, so this cannot establish physical identity or authenticate a user.
- */
-export function getFrontendDeviceId(context: ExtendedWindow): string | null {
-  return frontendIdFromProfile(getFrontendDeviceProfile(context));
-}
-
 export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>) {
   if (!profile) return null;
   const { origin, os, shortSide, shortSideRange, longSide, timezone, touch } = profile;

@@ -46,7 +46,7 @@ import {
   STORAGE_TOKEN_KEY,
   writeStorageToken,
 } from "../src/identification/client.js";
-import { getFrontendDeviceId, getFrontendDeviceProfile } from "../src/identification/frontendDeviceId.js";
+import { frontendIdFromProfile, getFrontendDeviceProfile } from "../src/identification/frontendDeviceId.js";
 import { hash64 } from "../src/identification/hash.js";
 import {
   detectIncognito,
@@ -462,18 +462,19 @@ it("checks for corroborating evidence before reporting sparse canvas noise", asy
   });
 });
 
-describe("getFrontendDeviceId", () => {
+describe("frontend profile scope", () => {
+  const profileScope = (context: ExtendedWindow) => frontendIdFromProfile(getFrontendDeviceProfile(context));
   const location = { origin: "https://example.com" };
   const mac = { userAgent: SAFARI_UA };
-  const base = getFrontendDeviceId(createWindow({ location }, mac));
+  const base = profileScope(createWindow({ location }, mac));
 
   it("normalizes browser brand, rotation, zoom, depth and touch counts", () => {
     expect(base).toMatch(/^fp1_[a-f0-9]{24}$/);
     const opera = createWindow({
       location, screen: { width: 1080, height: 1920, colorDepth: 30 }, devicePixelRatio: 1,
     }, { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/145.0 OPR/130" });
-    expect(getFrontendDeviceId(opera)).toBe(base);
-    const touch = (maxTouchPoints: number) => getFrontendDeviceId(createWindow({ location }, { ...mac, maxTouchPoints }));
+    expect(profileScope(opera)).toBe(base);
+    const touch = (maxTouchPoints: number) => profileScope(createWindow({ location }, { ...mac, maxTouchPoints }));
     expect(touch(1)).toBe(touch(5));
     expect(touch(1)).not.toBe(base);
   });
@@ -483,28 +484,28 @@ describe("getFrontendDeviceId", () => {
     const phone = (userAgent: string, platform = "iPhone", maxTouchPoints = 5, width = 402, height = 874) =>
       createWindow({ location, screen: { width, height } }, { userAgent, platform, maxTouchPoints });
     const ios = phone(safari);
-    const id = getFrontendDeviceId(ios);
+    const id = profileScope(ios);
     expect(id).toMatch(/^fp1_/);
     expect(getFrontendDeviceProfile(ios)).toEqual({
       origin: location.origin, os: "ios", shortSideRange: "384-415", timezone: expect.any(String),
     });
-    expect(getFrontendDeviceId(phone(safari.replace("Version/26.5", "CriOS/145.0"), "iPhone", 0, 810, 402))).toBe(id);
-    expect(getFrontendDeviceId(phone(SAFARI_UA.replace("Version/", "CriOS/145 Version/"), "MacIntel", 0))).toBe(id);
-    expect(getFrontendDeviceId(phone(SAFARI_UA, "MacIntel"))).toBe(id);
-    expect(getFrontendDeviceId(phone(SAFARI_UA))).toBe(id);
-    expect(getFrontendDeviceId(phone(SAFARI_UA, "MacIntel", 0))).not.toBe(id);
+    expect(profileScope(phone(safari.replace("Version/26.5", "CriOS/145.0"), "iPhone", 0, 810, 402))).toBe(id);
+    expect(profileScope(phone(SAFARI_UA.replace("Version/", "CriOS/145 Version/"), "MacIntel", 0))).toBe(id);
+    expect(profileScope(phone(SAFARI_UA, "MacIntel"))).toBe(id);
+    expect(profileScope(phone(SAFARI_UA))).toBe(id);
+    expect(profileScope(phone(SAFARI_UA, "MacIntel", 0))).not.toBe(id);
     for (const width of [384, 393, 414, 415]) {
-      expect(getFrontendDeviceId(phone(safari, "iPhone", 5, width))).toBe(id);
+      expect(profileScope(phone(safari, "iPhone", 5, width))).toBe(id);
     }
     for (const width of [383, 416]) {
-      expect(getFrontendDeviceId(phone(safari, "iPhone", 5, width))).not.toBe(id);
+      expect(profileScope(phone(safari, "iPhone", 5, width))).not.toBe(id);
     }
   });
 
   it("separates sites and different device profiles", () => {
-    expect(getFrontendDeviceId(createWindow({ location }))).not.toBe(base);
-    expect(getFrontendDeviceId(createWindow({ location: { origin: "https://other.example" } }, mac))).not.toBe(base);
-    expect(getFrontendDeviceId(createWindow({ location, screen: { width: 800, height: 600 } }, mac))).not.toBe(base);
+    expect(profileScope(createWindow({ location }))).not.toBe(base);
+    expect(profileScope(createWindow({ location: { origin: "https://other.example" } }, mac))).not.toBe(base);
+    expect(profileScope(createWindow({ location, screen: { width: 800, height: 600 } }, mac))).not.toBe(base);
   });
 
   it("declines incomplete, opaque and blocked profiles", () => {
@@ -516,6 +517,6 @@ describe("getFrontendDeviceId", () => {
       createWindow({ location, screen: { width: 0, height: 1 } }),
       createWindow({ location }, { maxTouchPoints: -1 }),
       createWindow({ location }, { maxTouchPoints: undefined }),
-    ]) expect(getFrontendDeviceId(context)).toBeNull();
+    ]) expect(profileScope(context)).toBeNull();
   });
 });
