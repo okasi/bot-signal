@@ -386,9 +386,11 @@ const deviceId = getFrontendDeviceId(window);
 The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses this
 synchronous function on every visit. It hashes the site origin, OS family,
 sorted screen dimensions in CSS pixels, time zone and touch capability.
-On iOS the profile uses the origin, OS family, shorter screen side and time
-zone. This keeps mobile and desktop browsing modes consistent when height
-or touch reporting differs. Existing iOS fingerprints change once with this
+On iOS the profile uses the origin, OS family, time zone and a 32 CSS pixel
+range for the shorter screen side. Safari and Brave on one iPhone 15 Pro
+reported 414 and 393 pixels, both in the 384–415 range. Devices in the same
+range and time zone share an ID on that origin. Reports across a range
+boundary can still differ. Existing iOS fingerprints change once with this
 update. Use `getFrontendDeviceProfile(window)` to compare normalized inputs
 between browsers or expand **Compare fingerprint inputs** in the demo.
 It returns `null` if required signals are unavailable. No shared storage,

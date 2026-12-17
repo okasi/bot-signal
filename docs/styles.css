@@ -1749,6 +1749,10 @@ a.btn {
   color: var(--accent);
 }
 
+#device-id {
+  font-size: clamp(0.85rem, 4.35vw, 1.15rem);
+}
+
 .device-card__id.is-flash {
   animation: id-flash 0.9s ease;
 }

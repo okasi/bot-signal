@@ -486,14 +486,19 @@ describe("getFrontendDeviceId", () => {
     const id = getFrontendDeviceId(ios);
     expect(id).toMatch(/^fp1_/);
     expect(getFrontendDeviceProfile(ios)).toEqual({
-      origin: location.origin, os: "ios", shortSide: 402, timezone: expect.any(String),
+      origin: location.origin, os: "ios", shortSideRange: "384-415", timezone: expect.any(String),
     });
     expect(getFrontendDeviceId(phone(safari.replace("Version/26.5", "CriOS/145.0"), "iPhone", 0, 810, 402))).toBe(id);
     expect(getFrontendDeviceId(phone(SAFARI_UA.replace("Version/", "CriOS/145 Version/"), "MacIntel", 0))).toBe(id);
     expect(getFrontendDeviceId(phone(SAFARI_UA, "MacIntel"))).toBe(id);
     expect(getFrontendDeviceId(phone(SAFARI_UA))).toBe(id);
     expect(getFrontendDeviceId(phone(SAFARI_UA, "MacIntel", 0))).not.toBe(id);
-    expect(getFrontendDeviceId(phone(safari, "iPhone", 5, 390))).not.toBe(id);
+    for (const width of [384, 393, 414, 415]) {
+      expect(getFrontendDeviceId(phone(safari, "iPhone", 5, width))).toBe(id);
+    }
+    for (const width of [383, 416]) {
+      expect(getFrontendDeviceId(phone(safari, "iPhone", 5, width))).not.toBe(id);
+    }
   });
 
   it("separates sites and different device profiles", () => {
