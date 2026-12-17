@@ -164,6 +164,7 @@ describe("actual Playwright Chromium detection in page scripts", () => {
         await page.getByText("Compare fingerprint inputs").click();
         expect(JSON.parse(await page.locator("#device-inputs").innerText())).toEqual({
           origin: server.baseUrl, os: "ios", shortSideRange: "384-415", timezone: "Europe/Stockholm",
+          regional: { languages: expect.any(String), intl: expect.any(String), hour12: expect.any(Boolean) },
         });
         ids.add(await page.locator("#device-id").textContent());
         await page.close();
