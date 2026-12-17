@@ -46,7 +46,7 @@ import {
   STORAGE_TOKEN_KEY,
   writeStorageToken,
 } from "../src/identification/client.js";
-import { getFrontendDeviceId } from "../src/identification/frontendDeviceId.js";
+import { getFrontendDeviceId, getFrontendDeviceProfile } from "../src/identification/frontendDeviceId.js";
 import { hash64 } from "../src/identification/hash.js";
 import {
   detectIncognito,
@@ -476,6 +476,24 @@ describe("getFrontendDeviceId", () => {
     const touch = (maxTouchPoints: number) => getFrontendDeviceId(createWindow({ location }, { ...mac, maxTouchPoints }));
     expect(touch(1)).toBe(touch(5));
     expect(touch(1)).not.toBe(base);
+  });
+
+  it("normalizes Safari and Chrome iPhone profiles across mobile and desktop modes", () => {
+    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/26.5 Mobile/15E148 Safari/604.1";
+    const phone = (userAgent: string, platform = "iPhone", maxTouchPoints = 5, width = 402, height = 874) =>
+      createWindow({ location, screen: { width, height } }, { userAgent, platform, maxTouchPoints });
+    const ios = phone(safari);
+    const id = getFrontendDeviceId(ios);
+    expect(id).toMatch(/^fp1_/);
+    expect(getFrontendDeviceProfile(ios)).toEqual({
+      origin: location.origin, os: "ios", shortSide: 402, timezone: expect.any(String),
+    });
+    expect(getFrontendDeviceId(phone(safari.replace("Version/26.5", "CriOS/145.0"), "iPhone", 0, 810, 402))).toBe(id);
+    expect(getFrontendDeviceId(phone(SAFARI_UA.replace("Version/", "CriOS/145 Version/"), "MacIntel", 0))).toBe(id);
+    expect(getFrontendDeviceId(phone(SAFARI_UA, "MacIntel"))).toBe(id);
+    expect(getFrontendDeviceId(phone(SAFARI_UA))).toBe(id);
+    expect(getFrontendDeviceId(phone(SAFARI_UA, "MacIntel", 0))).not.toBe(id);
+    expect(getFrontendDeviceId(phone(safari, "iPhone", 5, 390))).not.toBe(id);
   });
 
   it("separates sites and different device profiles", () => {

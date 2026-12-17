@@ -1,4 +1,4 @@
-export { getFrontendDeviceId } from "./frontendDeviceId.js";
+export { getFrontendDeviceId, getFrontendDeviceProfile } from "./frontendDeviceId.js";
 export {
   collectDeviceSignals,
   identify,

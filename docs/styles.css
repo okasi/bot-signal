@@ -2398,3 +2398,7 @@ a.btn {
 
 #cross-browser { scroll-margin-top: 5rem; }
 #comparison { margin-top: 1rem; }
+
+.device-inputs { margin: 0.3rem 0 0.75rem; font-size: 0.875rem; }
+.device-inputs summary { cursor: pointer; color: var(--accent-strong); }
+.device-inputs pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
