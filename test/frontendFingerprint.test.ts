@@ -74,7 +74,7 @@ describe("frontend fingerprint", () => {
       .toBe((await scan("b", "en", desktop))!.deviceId);
   });
 
-  it("uses each of the 14 Mac limits, ignores other limits and falls back on incomplete sets", async () => {
+  it.each(["Macintosh", "iPhone"])("uses all 14 limits on %s and falls back on incomplete sets", async userAgent => {
     const webgl = ["MAX_TEXTURE_SIZE", "MAX_VERTEX_ATTRIBS", "MAX_RENDERBUFFER_SIZE", "MAX_DRAW_BUFFERS",
       "MAX_SAMPLES", "MAX_CUBE_MAP_TEXTURE_SIZE", "MAX_UNIFORM_BLOCK_SIZE", "MAX_COMBINED_TEXTURE_IMAGE_UNITS"];
     const webgpu = ["maxTextureDimension2D", "maxTextureDimension3D", "maxVertexAttributes",
@@ -87,27 +87,27 @@ describe("frontend fingerprint", () => {
       getParameter: (key: string) => values[key],
       getExtension: () => ({ loseContext }),
     };
-    const mac = browser(undefined, {
-      navigator: { userAgent: "Macintosh", maxTouchPoints: 0, gpu: { requestAdapter } },
+    const device = browser(undefined, {
+      navigator: { userAgent, maxTouchPoints: 0, gpu: { requestAdapter } },
       document: { createElement: () => ({ getContext: () => gl }) },
     });
-    const first = (await collectFrontendFingerprint(mac, components))!.deviceId;
+    const first = (await collectFrontendFingerprint(device, components))!.deviceId;
     expect(requestAdapter).toHaveBeenCalledTimes(1);
     expect(loseContext).toHaveBeenCalledOnce();
-    expect(await getFrontendDeviceId(mac)).toBe(first);
+    expect(await getFrontendDeviceId(device)).toBe(first);
     for (const key of [...webgl, ...webgpu]) {
       values[key]++;
-      expect(await getFrontendDeviceId(mac)).not.toBe(first);
+      expect(await getFrontendDeviceId(device)).not.toBe(first);
       values[key]--;
     }
     Object.assign(values, { maxBindGroups: 11, maxBufferSize: 1024, maxStorageBufferBindingSize: 128 });
-    expect(await getFrontendDeviceId(mac)).toBe(first);
+    expect(await getFrontendDeviceId(device)).toBe(first);
     values.MAX_SAMPLES = 0;
-    const fallback = await getFrontendDeviceId(mac);
+    const fallback = await getFrontendDeviceId(device);
     expect(fallback).not.toBe(first);
-    expect(await getFrontendDeviceId({ ...mac, document: undefined } as unknown as ExtendedWindow)).toBe(fallback);
+    expect(await getFrontendDeviceId({ ...device, document: undefined } as unknown as ExtendedWindow)).toBe(fallback);
     expect(await getFrontendDeviceId(browser(undefined, {
-      navigator: mac.navigator, document: { createElement: () => ({ getContext: () => null }) },
+      navigator: device.navigator, document: { createElement: () => ({ getContext: () => null }) },
     }))).toBe(fallback);
   });
 

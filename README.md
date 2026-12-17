@@ -392,19 +392,20 @@ The ID hashes the site origin, OS family, time zone, sorted
 screen dimensions and touch capability. On macOS it also uses the primary
 language, date and number locales, calendar, numbering system, 12/24-hour
 preference and a floating-point representation signal associated with CPU
-architecture. Secondary languages are ignored on macOS. When available, macOS also includes eight WebGL 2 limits (texture size, vertex attributes,
+architecture. Secondary languages are ignored on macOS.
+
+On macOS and iOS the ID also includes eight WebGL 2 limits (texture size, vertex attributes,
 renderbuffer size, draw buffers, samples, cube map size, uniform block size and
 combined texture units) and six WebGPU limits (2D and 3D texture dimensions,
 vertex attributes, color attachments, compute workgroup storage and invocations).
-The ID changes on upgrade for Macs with all 14 limits. Missing, invalid or timed-out
+Upgrading from 2.0.43 changes iOS IDs when all 14 limits are available. Missing, invalid or timed-out
 readings fall back to the previous profile ID. Browsers with different GPU access
 or limits can therefore disagree. The synchronous profile omits these GPU probes.
 
 On iOS the profile uses a 32 CSS
 pixel range for the shorter screen side instead of exact dimensions and
 touch capability. iOS also includes the ordered language preferences, date
-and number locales, calendar, numbering system and hour cycle. This changes
-existing iOS IDs once. Changing preferences or using per-app language settings
+and number locales, calendar, numbering system and hour cycle. Changing preferences or using per-app language settings
 can change the ID. Phones with identical profiles still share an ID.
 Inspect it with `getFrontendDeviceProfile(window)`.
 Browsers can produce different IDs on one device, and identical configurations
