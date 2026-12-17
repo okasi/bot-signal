@@ -142,27 +142,28 @@ describe("actual Playwright Chromium detection in page scripts", () => {
     }
   });
 
-  it("shows the same iOS inputs for emulated Safari and Chrome profiles", async () => {
+  it("normalizes different iOS screen reports and desktop mode", async () => {
     const browser = await chromium.launch();
     try {
       const mobile = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15";
       const profiles = [
-        [mobile + " Version/26.5 Mobile/15E148 Safari/604.1", 874],
-        [mobile + " CriOS/145.0.0.0 Mobile/15E148 Safari/604.1", 824],
-        ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 CriOS/145 Version/26.5 Safari/605.1.15", 874],
+        [mobile + " Version/26.5 Mobile/15E148 Safari/604.1", 414, 896],
+        [mobile + " Version/26.5 Mobile/15E148 Safari/604.1", 393, 852],
+        [mobile + " CriOS/145.0.0.0 Mobile/15E148 Safari/604.1", 402, 824],
+        ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 CriOS/145 Version/26.5 Safari/605.1.15", 402, 874],
       ] as const;
       const ids = new Set();
-      for (const [userAgent, height] of profiles) {
+      for (const [userAgent, width, height] of profiles) {
         const page = await browser.newPage({
           userAgent, isMobile: true, hasTouch: true, timezoneId: "Europe/Stockholm",
-          viewport: { width: 402, height: 760 }, screen: { width: 402, height },
+          viewport: { width: 402, height: 760 }, screen: { width, height },
         });
         await serveDemoBundles(page);
         await page.goto(`${server.baseUrl}/docs/index.html#cross-browser`);
         await page.locator("#device-log li").first().waitFor();
         await page.getByText("Compare fingerprint inputs").click();
         expect(JSON.parse(await page.locator("#device-inputs").innerText())).toEqual({
-          origin: server.baseUrl, os: "ios", shortSide: 402, timezone: "Europe/Stockholm",
+          origin: server.baseUrl, os: "ios", shortSideRange: "384-415", timezone: "Europe/Stockholm",
         });
         ids.add(await page.locator("#device-id").textContent());
         await page.close();

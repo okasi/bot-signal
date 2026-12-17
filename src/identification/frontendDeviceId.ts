@@ -20,8 +20,10 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
       /CriOS\//i.test(userAgent) || /^(iPhone|iPad|iPod)$/.test(platform) ||
       (platform === "MacIntel" && maxTouchPoints > 1)
     ))) {
-      // Ignore variations in the long side and reported touch count on iOS.
-      return { origin, os: "ios", shortSide, timezone };
+      // Safari and Brave on one iPhone 15 Pro reported 414 and 393 CSS
+      // pixels. A 32px band tolerates that difference without using height.
+      const lower = Math.floor(shortSide / 32) * 32;
+      return { origin, os: "ios", shortSideRange: `${lower}-${lower + 31}`, timezone };
     }
 
     if (!Number.isSafeInteger(maxTouchPoints) || maxTouchPoints < 0) return null;
@@ -38,9 +40,9 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
 export function getFrontendDeviceId(context: ExtendedWindow): string | null {
   const profile = getFrontendDeviceProfile(context);
   if (!profile) return null;
-  const { origin, os, shortSide, longSide, timezone, touch } = profile;
+  const { origin, os, shortSide, shortSideRange, longSide, timezone, touch } = profile;
   const fields = os === "ios"
-    ? [origin, os, shortSide, timezone]
+    ? [origin, os, shortSideRange, timezone]
     : [origin, os, shortSide, longSide, timezone, touch];
   return "fp1_" + sha256Hex(JSON.stringify(fields)).slice(0, 24);
 }
