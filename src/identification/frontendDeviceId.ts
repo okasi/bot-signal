@@ -9,7 +9,7 @@ function regionalSettings(context: ExtendedWindow) {
   };
 }
 
-/** The exact normalized inputs used by the local fingerprint, for diagnostics. */
+/** The synchronous profile before optional macOS GPU limits are added. */
 export function getFrontendDeviceProfile(context: ExtendedWindow) {
   try {
     const origin = context.location.origin;
@@ -54,12 +54,13 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
   }
 }
 
-export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>) {
+export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>, limits: number[] | null = null) {
   if (!profile) return null;
   const { origin, os, timezone } = profile;
   const fields: unknown[] = "shortSideRange" in profile
     ? [origin, os, profile.shortSideRange, timezone, profile.regional]
     : [origin, os, profile.shortSide, profile.longSide, timezone, profile.touch];
   if ("architecture" in profile) fields.push(profile.architecture, profile.regional);
+  if (limits) fields.push(limits);
   return "fp1_" + sha256Hex(JSON.stringify(fields)).slice(0, 24);
 }
