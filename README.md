@@ -398,16 +398,18 @@ On macOS and iOS the ID also includes eight WebGL 2 limits (texture size, vertex
 renderbuffer size, draw buffers, samples, cube map size, uniform block size and
 combined texture units) and six WebGPU limits (2D and 3D texture dimensions,
 vertex attributes, color attachments, compute workgroup storage and invocations).
-Upgrading from 2.0.43 changes iOS IDs when all 14 limits are available. Missing, invalid or timed-out
-readings fall back to the previous profile ID. Browsers with different GPU access
+Missing, invalid or timed-out GPU readings omit the entire GPU set. Browsers with different GPU access
 or limits can therefore disagree. The synchronous profile omits these GPU probes.
 
 On iOS the profile uses a 32 CSS
 pixel range for the shorter screen side instead of exact dimensions and
 touch capability. iOS also includes the ordered language preferences, date
-and number locales, calendar, numbering system and hour cycle. Changing preferences or using per-app language settings
+and number locales, calendar, numbering system and hour cycle. It uses short
+date field order and separators, number grouping and decimal separators, and
+the existing font availability digest. These inputs change iOS IDs on upgrade
+from 2.0.44. Browser-specific font access or regional settings
 can change the ID. Phones with identical profiles still share an ID.
-Inspect it with `getFrontendDeviceProfile(window)`.
+Inspect the regional profile with `getFrontendDeviceProfile(window)`. Font and GPU readings are added separately.
 Browsers can produce different IDs on one device, and identical configurations
 can collide. Avoid using this ID for authentication, unique counts or blocking.
 

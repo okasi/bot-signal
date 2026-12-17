@@ -505,7 +505,7 @@ describe("frontend profile scope", () => {
     expect(id).toMatch(/^fp1_/);
     expect(getFrontendDeviceProfile(ios)).toEqual({
       origin: location.origin, os: "ios", shortSideRange: "384-415", timezone: expect.any(String),
-      regional: { languages: "en-us,sv", intl: expect.any(String), hour12: expect.any(Boolean) },
+      regional: { formats: { date: expect.any(String), numbers: expect.any(String) }, languages: "en-us,sv", intl: expect.any(String), hour12: expect.any(Boolean) },
     });
     expect(profileScope(phone(safari.replace("Version/26.5", "CriOS/145.0"), "iPhone", 0, 810, 402))).toBe(id);
     expect(profileScope(phone(SAFARI_UA.replace("Version/", "CriOS/145 Version/"), "MacIntel", 0))).toBe(id);

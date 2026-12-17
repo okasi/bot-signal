@@ -1,5 +1,5 @@
 import type { ExtendedWindow } from "../types.js";
-import { collectDeviceComponents } from "./components.js";
+import { collectDeviceComponents, readFontsComponent } from "./components.js";
 import { frontendIdFromProfile, getFrontendDeviceProfile } from "./frontendDeviceId.js";
 import { sha256Hex } from "./sha256.js";
 import type { DeviceComponents } from "./types.js";
@@ -133,7 +133,7 @@ export async function collectFrontendFingerprint(
   if (!profile) return null;
   const [base, adapter] = await Promise.all([components ?? collectDeviceComponents(context), requestAdapter(context)]);
   const limits = usesGpuLimits(profile.os) && adapter ? appleGpuLimits(context, adapter) : null;
-  const deviceId = frontendIdFromProfile(profile, limits)!;
+  const deviceId = frontendIdFromProfile(profile, limits, base.fonts)!;
   const readings: Readings = {
     ...base,
     ...gpuReadings(adapter),
@@ -160,11 +160,12 @@ export async function collectFrontendFingerprint(
   return { deviceId, signals };
 }
 
-/** The optional components argument remains accepted for existing callers. */
-export async function getFrontendDeviceId(context: ExtendedWindow, _components?: DeviceComponents): Promise<string | null> {
+/** Reuse the font reading from this visit when available. */
+export async function getFrontendDeviceId(context: ExtendedWindow, components?: DeviceComponents): Promise<string | null> {
   const profile = getFrontendDeviceProfile(context);
   const adapter = usesGpuLimits(profile?.os) ? await requestAdapter(context) : null;
-  return frontendIdFromProfile(profile, adapter ? appleGpuLimits(context, adapter) : null);
+  const fonts = profile?.os === "ios" ? (components ? components.fonts : readFontsComponent(context)) : null;
+  return frontendIdFromProfile(profile, adapter ? appleGpuLimits(context, adapter) : null, fonts);
 }
 
 /** Similarity over shared measurements, never a probability of physical identity. */
