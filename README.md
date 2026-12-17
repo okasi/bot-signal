@@ -376,6 +376,25 @@ weighted similarity. A first-party token (localStorage + cookie) helps match
 visits when the components also agree. After token deletion, enough shared
 evidence can recover the same `visitorId`. Device changes can reduce confidence.
 
+**Automatic frontend fingerprint**
+
+```ts
+import { getFrontendDeviceId } from "bot-signal/browser";
+const deviceId = getFrontendDeviceId(window);
+```
+
+The [live demo](https://okasi.github.io/bot-signal/#cross-browser) uses this
+synchronous function on every visit. It hashes the site origin, OS family,
+sorted screen dimensions in CSS pixels, time zone and touch capability.
+It returns `null` if required signals are unavailable. No shared storage,
+network request or user action is needed. Resetting the visitor history
+changes the visitor ID and leaves the fingerprint reproducible.
+
+This ID describes a configuration. Identically configured devices can share
+it. A different display, time zone or privacy setting can change it. Avoid
+using it for authentication, unique device counts or blocking. For a
+server-issued ID and a confidence score, use the separate matching API below.
+
 **Optional cross-browser grouping**
 
 Enable this on the server that handles requests from all browsers.
@@ -390,14 +409,7 @@ The Fetch handler and browser `identify()` and `protect()` results also include
 `deviceId` and `deviceConfidence` when enabled. The default is off. Use the same
 secret and shared store across requests. Custom stores must persist the optional
 `VisitorRecord.deviceId` and `deviceLinkConfidence` fields and index both
-`d1:` and `dn1:` keys. The static demo
-keeps a separate store in each browser. To [pair two real browsers](https://okasi.github.io/bot-signal/#cross-browser),
-copy a pairing code in one and paste it into the other within ten minutes.
-The receiving browser checks OS family, screen dimensions, time zone and touch
-before adopting the first device ID. Visitor IDs and storage tokens stay separate.
-This manual demo link carries no automatic confidence. The code includes a
-device ID and a profile checksum. Keep it private and never use it for authentication.
-Forgetting a visitor only clears that browser’s record.
+`d1:` and `dn1:` keys.
 
 A returning visitor keeps its group. For a new visitor, the engine looks for
 a single group with matching platform, CPU count, screen dimensions, touch,

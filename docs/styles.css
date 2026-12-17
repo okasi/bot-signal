@@ -2398,24 +2398,3 @@ a.btn {
 
 #cross-browser { scroll-margin-top: 5rem; }
 #comparison { margin-top: 1rem; }
-.pair-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.6rem;
-  padding-block: 1rem;
-  margin-block: 0.6rem;
-  border-block: 1px solid var(--hairline);
-}
-.pair-form label { font-weight: 650; }
-.pair-form > div { display: flex; gap: 0.5rem; }
-.pair-form input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--hairline);
-  padding: 0.65rem;
-  border-radius: 0.6rem;
-  color: var(--ink);
-  background: var(--surface-sunken);
-  font-size: 1rem;
-}
-#pair-status:empty { display: none; }

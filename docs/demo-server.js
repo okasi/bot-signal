@@ -1,3 +1,5 @@
+import { getFrontendDeviceId } from "./browser.js";
+
 /* ===================== device intelligence demo server ==================== */
 
 // The site is static, so the identification "server" runs in this tab: the
@@ -23,7 +25,7 @@ export function loadDemoServer() {
   demoServer ??= import("./edge.js").then(async (engine) => {
     const store = new engine.MemoryVisitorStore();
     for (const record of readDemoDb()) await store.saveVisitor(record);
-    const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT, store, crossBrowserDeviceId: true });
+    const intel = engine.createDeviceIntelligence({ salt: DEMO_SALT, store });
     async function persist(visitorId) {
       try {
         const record = await store.getVisitor(visitorId);
@@ -129,11 +131,15 @@ export function demoFetch(scenarioKey, onStep, simulated) {
       url: body.url,
     });
     await persist?.(result.event.visitorId);
-    onStep({ type: "identify", result, components: body.payload.components, durationMs: body.payload.durationMs });
+    // Keep the frontend profile separate from server matching and decisions.
+    const event = scenarioKey === "you"
+      ? { ...result.event, deviceId: getFrontendDeviceId(window) }
+      : result.event;
+    onStep({ type: "identify", result: { ...result, event }, durationMs: body.payload.durationMs });
     return jsonResponse(200, {
       eventId: result.event.eventId,
       visitorId: result.event.visitorId,
-      deviceId: result.event.deviceId,
+      deviceId: event.deviceId ?? undefined,
       deviceConfidence: result.event.deviceConfidence,
       confidence: result.event.confidence,
       sealedResult: result.sealedResult,

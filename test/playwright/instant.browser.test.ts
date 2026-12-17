@@ -115,48 +115,28 @@ describe("actual Playwright Chromium detection in page scripts", () => {
     }
   });
 
-  it("pairs two existing browser stores without transferring visitor identity", async () => {
+  it("computes the same frontend ID across independent browser histories", async () => {
     const browser = await chromium.launch();
     try {
-      const first = await browser.newPage({ permissions: ["clipboard-read", "clipboard-write"] });
-      const second = await browser.newPage();
+      const first = await browser.newPage({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/145.0.0.0 Safari/537.36" });
+      const second = await browser.newPage({
+        userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/145.0.0.0 Safari/537.36 OPR/130",
+        viewport: { width: 800, height: 600 },
+        screen: { width: 1280, height: 720 },
+      });
+      const ids = [];
       for (const page of [first, second]) {
         await serveDemoBundles(page);
         await page.goto(`${server.baseUrl}/docs/index.html#cross-browser`);
-        await page.locator("#pair-copy:enabled").waitFor();
+        await page.locator("#device-log li").first().waitFor();
+        ids.push(JSON.parse(await page.locator("#device-json").innerText()));
       }
-      const source = await first.locator("#device-id").textContent();
-      const original = await second.locator("#device-id").textContent();
-      const visitor = await second.locator("#device-visitor-id").textContent();
-      expect(original).not.toBe(source);
-      await first.bringToFront();
-      await first.locator("#pair-copy").click();
-      await first.locator("#pair-status").filter({ hasText: "Copied" }).waitFor();
-      const code = await first.evaluate(() => navigator.clipboard.readText());
-      expect(code).not.toContain(await first.locator("#device-visitor-id").textContent());
-      await second.bringToFront();
-      const submit = async (value: string, message: string) => {
-        await second.locator("#pair-code").fill(value);
-        await second.locator("#pair-submit").click();
-        await second.locator("#pair-status").filter({ hasText: message }).waitFor();
-      };
-      await submit(code.replace(/\.\d{13}\./, ".1000000000000."), "expired");
-      await submit(code.slice(0, -1) + (code.endsWith("a") ? "b" : "a"), "mismatch");
-      expect(await second.locator("#device-id").textContent()).toBe(original);
-      await submit(code, "Paired.");
+      expect(ids[0].deviceId).toMatch(/^fp1_[a-f0-9]{24}$/);
+      expect(ids[1].deviceId).toBe(ids[0].deviceId);
+      expect(ids[1].visitorId).not.toBe(ids[0].visitorId);
       await second.reload();
-      await second.locator("#pair-copy:enabled").waitFor();
-      expect(await second.locator("#device-group-confidence").textContent()).toContain("Manually paired");
-      expect(await second.locator("#device-id").textContent()).toBe(source);
-      await second.locator("#device-wipe").click();
-      await second.locator("#device-log li").nth(1).waitFor();
-      expect(await second.locator("#device-id").textContent()).toBe(source);
-      expect(await second.locator("#device-visitor-id").textContent()).toBe(visitor);
-      expect(JSON.parse(await second.locator("#device-json").innerText()).deviceId).toBe(source);
-      await second.locator("#device-forget").click();
-      await second.locator("#device-log li").nth(2).waitFor();
-      expect(await second.locator("#device-id").textContent()).not.toBe(source);
-      expect(await first.locator("#device-id").textContent()).toBe(source);
+      await second.locator("#device-log li").first().waitFor();
+      expect(await second.locator("#device-id").textContent()).toBe(ids[0].deviceId);
     } finally {
       await browser.close();
     }
@@ -228,7 +208,7 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       await page.locator("#device-forget").click();
       await page.locator("#device-log li").nth(2).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).not.toBe(firstId);
-      expect(await page.locator("#device-id").textContent()).not.toBe(deviceId);
+      expect(await page.locator("#device-id").textContent()).toBe(deviceId);
 
       for (const preset of ["curl-aws", "stealth-vpn", "relay", "clean"]) {
         await page.selectOption("#preset-select", preset);

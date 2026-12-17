@@ -46,6 +46,7 @@ import {
   STORAGE_TOKEN_KEY,
   writeStorageToken,
 } from "../src/identification/client.js";
+import { getFrontendDeviceId } from "../src/identification/frontendDeviceId.js";
 import { hash64 } from "../src/identification/hash.js";
 import {
   detectIncognito,
@@ -458,5 +459,40 @@ it("checks for corroborating evidence before reporting sparse canvas noise", asy
   const payload = await collectDeviceSignals(context);
   expect(payload.detection).toEqual({
     suspicionScore: 0.5125, signals: ["isVoiceListInconsistent"], automationKind: "browser-automation",
+  });
+});
+
+describe("getFrontendDeviceId", () => {
+  const location = { origin: "https://example.com" };
+  const mac = { userAgent: SAFARI_UA };
+  const base = getFrontendDeviceId(createWindow({ location }, mac));
+
+  it("normalizes browser brand, rotation, zoom, depth and touch counts", () => {
+    expect(base).toMatch(/^fp1_[a-f0-9]{24}$/);
+    const opera = createWindow({
+      location, screen: { width: 1080, height: 1920, colorDepth: 30 }, devicePixelRatio: 1,
+    }, { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/145.0 OPR/130" });
+    expect(getFrontendDeviceId(opera)).toBe(base);
+    const touch = (maxTouchPoints: number) => getFrontendDeviceId(createWindow({ location }, { ...mac, maxTouchPoints }));
+    expect(touch(1)).toBe(touch(5));
+    expect(touch(1)).not.toBe(base);
+  });
+
+  it("separates sites and different device profiles", () => {
+    expect(getFrontendDeviceId(createWindow({ location }))).not.toBe(base);
+    expect(getFrontendDeviceId(createWindow({ location: { origin: "https://other.example" } }, mac))).not.toBe(base);
+    expect(getFrontendDeviceId(createWindow({ location, screen: { width: 800, height: 600 } }, mac))).not.toBe(base);
+  });
+
+  it("declines incomplete, opaque and blocked profiles", () => {
+    for (const context of [
+      throwingWindow, createWindow(), createWindow({ location: { origin: "null" } }),
+      createWindow({ location }, { userAgent: "" }),
+      createWindow({ location }, { userAgent: null }),
+      createWindow({ location, Intl: {} }),
+      createWindow({ location, screen: { width: 0, height: 1 } }),
+      createWindow({ location }, { maxTouchPoints: -1 }),
+      createWindow({ location }, { maxTouchPoints: undefined }),
+    ]) expect(getFrontendDeviceId(context)).toBeNull();
   });
 });
