@@ -38,7 +38,10 @@ export function getFrontendDeviceProfile(context: ExtendedWindow) {
  * collide, so this cannot establish physical identity or authenticate a user.
  */
 export function getFrontendDeviceId(context: ExtendedWindow): string | null {
-  const profile = getFrontendDeviceProfile(context);
+  return frontendIdFromProfile(getFrontendDeviceProfile(context));
+}
+
+export function frontendIdFromProfile(profile: ReturnType<typeof getFrontendDeviceProfile>) {
   if (!profile) return null;
   const { origin, os, shortSide, shortSideRange, longSide, timezone, touch } = profile;
   const fields = os === "ios"

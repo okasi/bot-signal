@@ -1,6 +1,6 @@
 import type { ExtendedWindow } from "../types.js";
 import { collectDeviceComponents } from "./components.js";
-import { getFrontendDeviceId } from "./frontendDeviceId.js";
+import { frontendIdFromProfile, getFrontendDeviceProfile } from "./frontendDeviceId.js";
 import { sha256Hex } from "./sha256.js";
 import type { DeviceComponents } from "./types.js";
 
@@ -98,7 +98,8 @@ export async function collectFrontendFingerprint(
   context: ExtendedWindow,
   components?: DeviceComponents,
 ): Promise<FrontendFingerprint | null> {
-  const deviceId = getFrontendDeviceId(context);
+  const profile = getFrontendDeviceProfile(context);
+  const deviceId = frontendIdFromProfile(profile);
   if (!deviceId) return null;
   const [base, gpu] = await Promise.all([components ?? collectDeviceComponents(context), gpuReadings(context)]);
   const readings: Readings = {
@@ -123,8 +124,15 @@ export async function collectFrontendFingerprint(
       }
     }
   }
-  if (!Object.keys(signals).length) return null;
-  return { deviceId, deviceFingerprint: "detail1_" + sha256Hex(JSON.stringify(signals)).slice(0, 24), signals };
+  // Keep rendering, GPU and audio probes for similarity only on iOS.
+  // Even with all probes available, their combined digest varies across loads.
+  let stable = signals;
+  if (profile!.os === "ios") {
+    const { touch, math, architecture, languages, intl, formats, audioCodecs, videoCodecs } = signals;
+    stable = { touch, math, architecture, languages, intl, formats, audioCodecs, videoCodecs };
+  }
+  if (!Object.values(stable).some(Boolean)) return null;
+  return { deviceId, deviceFingerprint: "detail1_" + sha256Hex(JSON.stringify(stable)).slice(0, 24), signals };
 }
 
 /** Similarity over shared measurements, never a probability of physical identity. */
