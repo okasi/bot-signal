@@ -135,7 +135,7 @@ export function demoFetch(scenarioKey, onStep, simulated) {
     const event = scenarioKey === "you"
       ? { ...result.event, deviceId: getFrontendDeviceId(window) }
       : result.event;
-    onStep({ type: "identify", result: { ...result, event }, durationMs: body.payload.durationMs });
+    onStep({ type: "identify", result: { ...result, event }, components: body.payload.components, durationMs: body.payload.durationMs });
     return jsonResponse(200, {
       eventId: result.event.eventId,
       visitorId: result.event.visitorId,

@@ -57,6 +57,7 @@ src/
     types.ts
   edge.ts                     # edge entry (engine + portable request scoring, no Node built-ins)
   identification/             # browser: components (canvas/audio/webgl/fonts…), smart signals, identify() / protect() client
+    frontendFingerprint.ts    # optional browser-only evidence and similarity, separate from the device payload and server scoring
     frontendDeviceId.ts       # stateless origin-scoped profile for the live demo, independent of server IDs
     hash.ts                   # isomorphic hash64 for in-page component hashing
     sha256.ts                 # pure-JS SHA-256 + leadingZeroBits (shared by solver and verifier)

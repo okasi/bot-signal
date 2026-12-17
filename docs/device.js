@@ -1,4 +1,4 @@
-import { getFrontendDeviceProfile, identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
+import { collectFrontendFingerprint, compareFrontendFingerprints, getFrontendDeviceProfile, identify, STORAGE_TOKEN_COOKIE, STORAGE_TOKEN_KEY } from "./browser.js";
 import { browserComparison, DEMO_ENDPOINT, demoFetch, loadDemoServer } from "./demo-server.js";
 import { $ } from "./ui.js";
 
@@ -44,6 +44,50 @@ function renderSmartSignals(signals) {
     smartItem("Visits · 24 h", String(velocity.events["24h"])),
     smartItem("Accounts per visitor · 24 h", String(velocity.distinctLinkedId["24h"]), velocity.distinctLinkedId["24h"] > 2 ? "hit" : "ok"),
   );
+}
+
+const signalLabels = {
+  gpuAdapter: "WebGPU adapter", gpuFeatures: "WebGPU features", gpuLimits: "WebGPU limits",
+  webgl: "WebGL renderer", webglParams: "WebGL capabilities", audio: "Offline audio",
+  filterResponse: "Audio filter", canvas: "Canvas", fonts: "Fonts", screen: "Display",
+  mediaQueries: "Media queries", touch: "Touch", hardware: "Hardware", math: "Math",
+  architecture: "Architecture", languages: "Languages", intl: "Intl", formats: "Regional formats",
+  audioCodecs: "Audio codecs", videoCodecs: "Video codecs",
+};
+
+let previousFingerprint;
+
+function renderFingerprint(current) {
+  const prior = previousFingerprint;
+  previousFingerprint = current;
+  const summary = $("fingerprint-summary");
+  const list = $("fingerprint-signals");
+  list.replaceChildren();
+  $("device-fingerprint").textContent = current?.deviceFingerprint ?? "unavailable";
+  if (!current) {
+    summary.textContent = "Not enough data for a detailed fingerprint.";
+    return;
+  }
+  const comparison = prior && compareFrontendFingerprints(prior, current);
+  const names = Object.keys(signalLabels);
+  summary.textContent = `${Object.keys(current.signals).length} of ${names.length} readings available`;
+  if (comparison?.similarity != null) {
+    summary.textContent += ` · ${Math.round(comparison.similarity * 100)}% similarity to the previous scan`;
+  }
+  for (const name of names) {
+    const digest = current.signals[name];
+    const changed = comparison?.changed.includes(name);
+    const same = comparison?.matched.includes(name);
+    const item = document.createElement("li");
+    const code = document.createElement("code");
+    code.textContent = digest ? digest.slice(0, 8) : "unavailable";
+    if (digest) code.title = digest;
+    const state = document.createElement("span");
+    state.textContent = changed ? "Changed" : same ? "Same" : "";
+    item.append(signalLabels[name], state, code);
+    if (changed) item.className = "changed";
+    list.append(item);
+  }
 }
 
 function renderDevice(event, note) {
@@ -110,13 +154,19 @@ export async function runIdentify(note) {
     await identify(window, {
       endpoint: DEMO_ENDPOINT,
       fetch: demoFetch("you", (step) => {
-        if (step.type === "identify") captured = step.result.event;
+        if (step.type === "identify") captured = step;
       }),
     });
-    if (captured) renderDevice(captured, note);
+    if (captured) {
+      renderDevice(captured.result.event, note);
+      $("fingerprint-summary").textContent = "Checking graphics, sound and media…";
+      if (note === "forget") previousFingerprint = undefined;
+      renderFingerprint(await collectFrontendFingerprint(window, captured.components));
+    }
   } catch (error) {
     $("device-id").textContent = "unavailable";
     $("device-group-confidence").textContent = "";
+    renderFingerprint(null);
     $("device-visitor-id").textContent = "unavailable";
     $("device-match").textContent = `The identification engine could not load here (${error.message}).`;
   } finally {

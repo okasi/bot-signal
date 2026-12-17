@@ -36,3 +36,5 @@ export type {
   DeviceSignalsPayload,
   PrivacyBrowserKind,
 } from "./types.js";
+export { collectFrontendFingerprint, compareFrontendFingerprints } from "./frontendFingerprint.js";
+export type { FrontendFingerprint } from "./frontendFingerprint.js";
