@@ -488,6 +488,7 @@ describe("frontend profile scope", () => {
     expect(id).toMatch(/^fp1_/);
     expect(getFrontendDeviceProfile(ios)).toEqual({
       origin: location.origin, os: "ios", shortSideRange: "384-415", timezone: expect.any(String),
+      regional: { languages: "en-us,sv", intl: expect.any(String), hour12: expect.any(Boolean) },
     });
     expect(profileScope(phone(safari.replace("Version/26.5", "CriOS/145.0"), "iPhone", 0, 810, 402))).toBe(id);
     expect(profileScope(phone(SAFARI_UA.replace("Version/", "CriOS/145 Version/"), "MacIntel", 0))).toBe(id);
@@ -500,6 +501,22 @@ describe("frontend profile scope", () => {
     for (const width of [383, 416]) {
       expect(profileScope(phone(safari, "iPhone", 5, width))).not.toBe(id);
     }
+  });
+
+  it("distinguishes iOS regional preferences with identical screens and time zones", () => {
+    const phone = (languages: string[], hour12 = false) => createWindow({
+      location,
+      Intl: {
+        DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: "Europe/Stockholm", hour12 }) }),
+        NumberFormat: Intl.NumberFormat,
+      } as unknown as typeof Intl,
+    }, { userAgent: "iPhone", languages, language: "" });
+    const first = profileScope(phone(["sv-SE", "en"]));
+    expect(first).toBeTruthy();
+    expect(profileScope(phone(["sv-se", "en"]))).toBe(first);
+    expect(profileScope(phone(["sv-SE"]))).not.toBe(first);
+    expect(profileScope(phone(["sv-SE", "en"], true))).not.toBe(first);
+    expect(getFrontendDeviceProfile(phone([]))?.regional?.languages).toBeNull();
   });
 
   it("separates sites and different device profiles", () => {

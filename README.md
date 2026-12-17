@@ -391,7 +391,11 @@ Visitor IDs and the server matching API are unchanged.
 The ID hashes the site origin, OS family, time zone, sorted
 screen dimensions and touch capability. On iOS the profile uses a 32 CSS
 pixel range for the shorter screen side instead of exact dimensions and
-touch capability. Inspect it with `getFrontendDeviceProfile(window)`.
+touch capability. iOS also includes the ordered language preferences, date
+and number locales, calendar, numbering system and hour cycle. This changes
+existing iOS IDs once. Changing preferences or using per-app language settings
+can change the ID. Phones with identical profiles still share an ID.
+Inspect it with `getFrontendDeviceProfile(window)`.
 Browsers can produce different IDs on one device, and identical configurations
 can collide. Avoid using this ID for authentication, unique counts or blocking.
 
@@ -429,7 +433,7 @@ nothing for this API. The demo retains the previous scan in memory for
 | Regional | Languages, Intl settings, date and number formatting |
 | Media | Six audio and six video codec support checks |
 
-The 20 optional readings affect similarity only. For matching device IDs,
+The 20 signal digests are for similarity. The iOS profile independently reads language and regional settings. For matching device IDs,
 the comparison averages the fraction of matching shared
 readings in each family, giving each comparable family one vote. It ignores
 unavailable readings. Similarity is `null` for different IDs or fewer
