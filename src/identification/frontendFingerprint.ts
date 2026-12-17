@@ -32,30 +32,58 @@ function read(probe: () => string): string | null {
   }
 }
 
-async function gpuReadings(context: ExtendedWindow): Promise<Readings> {
+async function requestAdapter(context: ExtendedWindow): Promise<GPUAdapter | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const gpu = context.navigator.gpu;
-    if (!gpu) return {};
-    const adapter = await Promise.race([
+    if (!gpu) return null;
+    return await Promise.race([
       gpu.requestAdapter(),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 800); }),
     ]).finally(() => clearTimeout(timer));
-    if (!adapter) return {};
-    return {
-      gpuAdapter: read(() => [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join("|")),
-      gpuFeatures: read(() => Array.from(adapter.features).sort().join("|")),
-      gpuLimits: read(() => {
-        const l = adapter.limits;
-        return [l.maxTextureDimension2D, l.maxTextureDimension3D, l.maxTextureArrayLayers,
-          l.maxBindGroups, l.maxUniformBufferBindingSize, l.maxStorageBufferBindingSize,
-          l.maxBufferSize, l.maxVertexAttributes, l.maxColorAttachments, l.maxComputeWorkgroupStorageSize,
-          l.maxComputeInvocationsPerWorkgroup, l.maxComputeWorkgroupSizeX, l.maxComputeWorkgroupSizeY,
-          l.maxComputeWorkgroupSizeZ].join("|");
-      }),
-    };
   } catch {
-    return {};
+    return null;
+  }
+}
+
+function gpuReadings(adapter: GPUAdapter | null): Readings {
+  if (!adapter) return {};
+  return {
+    gpuAdapter: read(() => [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join("|")),
+    gpuFeatures: read(() => Array.from(adapter.features).sort().join("|")),
+    gpuLimits: read(() => {
+      const l = adapter.limits;
+      return [l.maxTextureDimension2D, l.maxTextureDimension3D, l.maxTextureArrayLayers,
+        l.maxBindGroups, l.maxUniformBufferBindingSize, l.maxStorageBufferBindingSize,
+        l.maxBufferSize, l.maxVertexAttributes, l.maxColorAttachments, l.maxComputeWorkgroupStorageSize,
+        l.maxComputeInvocationsPerWorkgroup, l.maxComputeWorkgroupSizeX, l.maxComputeWorkgroupSizeY,
+        l.maxComputeWorkgroupSizeZ].join("|");
+    }),
+  };
+}
+
+// Only the limits that agreed in Safari and Opera GX. Reject partial sets
+// so missing capabilities never become a separate fingerprint per failure.
+function macLimits(context: ExtendedWindow, adapter: GPUAdapter): number[] | null {
+  try {
+    const gl = context.document.createElement("canvas").getContext("webgl2");
+    if (!gl) return null;
+    try {
+      const l = adapter.limits;
+      const limits = [
+        gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_VERTEX_ATTRIBS),
+        gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_DRAW_BUFFERS),
+        gl.getParameter(gl.MAX_SAMPLES), gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE),
+        gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE), gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS),
+        l.maxTextureDimension2D, l.maxTextureDimension3D, l.maxVertexAttributes,
+        l.maxColorAttachments, l.maxComputeWorkgroupStorageSize, l.maxComputeInvocationsPerWorkgroup,
+      ];
+      return limits.every(value => Number.isSafeInteger(value) && value > 0) ? limits : null;
+    } finally {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    return null;
   }
 }
 
@@ -97,12 +125,14 @@ export async function collectFrontendFingerprint(
   context: ExtendedWindow,
   components?: DeviceComponents,
 ): Promise<FrontendFingerprint | null> {
-  const deviceId = await getFrontendDeviceId(context);
-  if (!deviceId) return null;
-  const [base, gpu] = await Promise.all([components ?? collectDeviceComponents(context), gpuReadings(context)]);
+  const profile = getFrontendDeviceProfile(context);
+  if (!profile) return null;
+  const [base, adapter] = await Promise.all([components ?? collectDeviceComponents(context), requestAdapter(context)]);
+  const limits = profile.os === "macos" && adapter ? macLimits(context, adapter) : null;
+  const deviceId = frontendIdFromProfile(profile, limits)!;
   const readings: Readings = {
     ...base,
-    ...gpu,
+    ...gpuReadings(adapter),
     filterResponse: read(() => filterResponse(context)),
     formats: read(() => formats(context)),
     audioCodecs: read(() => codecs(context, "audio", [
@@ -128,7 +158,9 @@ export async function collectFrontendFingerprint(
 
 /** The optional components argument remains accepted for existing callers. */
 export async function getFrontendDeviceId(context: ExtendedWindow, _components?: DeviceComponents): Promise<string | null> {
-  return frontendIdFromProfile(getFrontendDeviceProfile(context));
+  const profile = getFrontendDeviceProfile(context);
+  const adapter = profile?.os === "macos" ? await requestAdapter(context) : null;
+  return frontendIdFromProfile(profile, adapter ? macLimits(context, adapter) : null);
 }
 
 /** Similarity over shared measurements, never a probability of physical identity. */

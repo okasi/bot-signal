@@ -74,6 +74,43 @@ describe("frontend fingerprint", () => {
       .toBe((await scan("b", "en", desktop))!.deviceId);
   });
 
+  it("uses each of the 14 Mac limits, ignores other limits and falls back on incomplete sets", async () => {
+    const webgl = ["MAX_TEXTURE_SIZE", "MAX_VERTEX_ATTRIBS", "MAX_RENDERBUFFER_SIZE", "MAX_DRAW_BUFFERS",
+      "MAX_SAMPLES", "MAX_CUBE_MAP_TEXTURE_SIZE", "MAX_UNIFORM_BLOCK_SIZE", "MAX_COMBINED_TEXTURE_IMAGE_UNITS"];
+    const webgpu = ["maxTextureDimension2D", "maxTextureDimension3D", "maxVertexAttributes",
+      "maxColorAttachments", "maxComputeWorkgroupStorageSize", "maxComputeInvocationsPerWorkgroup"];
+    const values: Record<string, number> = Object.fromEntries([...webgl, ...webgpu].map(key => [key, 16]));
+    const requestAdapter = vi.fn(async () => ({ ...adapter, limits: values }));
+    const loseContext = vi.fn();
+    const gl = {
+      ...Object.fromEntries(webgl.map(key => [key, key])),
+      getParameter: (key: string) => values[key],
+      getExtension: () => ({ loseContext }),
+    };
+    const mac = browser(undefined, {
+      navigator: { userAgent: "Macintosh", maxTouchPoints: 0, gpu: { requestAdapter } },
+      document: { createElement: () => ({ getContext: () => gl }) },
+    });
+    const first = (await collectFrontendFingerprint(mac, components))!.deviceId;
+    expect(requestAdapter).toHaveBeenCalledTimes(1);
+    expect(loseContext).toHaveBeenCalledOnce();
+    expect(await getFrontendDeviceId(mac)).toBe(first);
+    for (const key of [...webgl, ...webgpu]) {
+      values[key]++;
+      expect(await getFrontendDeviceId(mac)).not.toBe(first);
+      values[key]--;
+    }
+    Object.assign(values, { maxBindGroups: 11, maxBufferSize: 1024, maxStorageBufferBindingSize: 128 });
+    expect(await getFrontendDeviceId(mac)).toBe(first);
+    values.MAX_SAMPLES = 0;
+    const fallback = await getFrontendDeviceId(mac);
+    expect(fallback).not.toBe(first);
+    expect(await getFrontendDeviceId({ ...mac, document: undefined } as unknown as ExtendedWindow)).toBe(fallback);
+    expect(await getFrontendDeviceId(browser(undefined, {
+      navigator: mac.navigator, document: { createElement: () => ({ getContext: () => null }) },
+    }))).toBe(fallback);
+  });
+
   it("matches Safari and Opera on one Mac even with different graphics and audio", async () => {
     const mac = (brand: string) => browser(undefined, {
       navigator: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " + brand, maxTouchPoints: 0 },
