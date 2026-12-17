@@ -204,6 +204,11 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       expect(firstId).toMatch(/^[A-Za-z0-9_-]{16,}$/);
       const deviceId = await page.locator("#device-id").textContent();
       expect(deviceId).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+      await page.locator("#fingerprint-signals li").first().waitFor({ state: "attached" });
+      expect(await page.locator("#device-fingerprint").textContent()).toMatch(/^detail1_[0-9a-f]{24}$/);
+      expect(await page.locator("#fingerprint-signals li").count()).toBe(20);
+      expect(await page.locator("#fingerprint-signals").textContent()).toContain("WebGPU limits");
+      expect(await page.locator("#fingerprint-signals").textContent()).toContain("Audio filter");
       const comparison = page.locator("#comparison-rows code");
       await comparison.first().waitFor();
       const logos = page.locator("#comparison-rows img");
@@ -237,6 +242,7 @@ describe("actual Playwright Chromium detection in page scripts", () => {
       await page.locator("#device-log li").nth(1).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).toBe(firstId);
       expect(await page.locator("#device-id").textContent()).toBe(deviceId);
+      await page.locator("#fingerprint-summary").filter({ hasText: "similarity" }).waitFor();
       await page.locator("#device-forget").click();
       await page.locator("#device-log li").nth(2).waitFor();
       expect(await page.locator("#device-visitor-id").textContent()).not.toBe(firstId);

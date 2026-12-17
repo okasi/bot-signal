@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from "vitest";
+import { collectFrontendFingerprint, compareFrontendFingerprints, DEVICE_COMPONENT_NAMES } from "../src/browser.js";
+import type { DeviceComponents, FrontendFingerprint } from "../src/browser.js";
+import type { ExtendedWindow } from "../src/types.js";
+
+const components = Object.fromEntries(DEVICE_COMPONENT_NAMES.map(name => [name, null])) as DeviceComponents;
+
+function browser(gpu?: unknown, overrides = {}) {
+  return {
+    navigator: { userAgent: "iPhone", gpu },
+    location: { origin: "https://example.org" },
+    screen: { width: 393, height: 852 },
+    ...overrides,
+  } as unknown as ExtendedWindow;
+}
+
+const adapter = {
+  features: new Set(["shader-f16", "timestamp-query"]),
+  info: { vendor: "Example", architecture: "Tile" },
+  limits: { maxTextureDimension2D: 16384, maxBindGroups: 4 },
+};
+
+function richContext(features = adapter.features, sample = 0.125) {
+  return browser({ requestAdapter: async () => ({ ...adapter, features }) }, {
+    OfflineAudioContext: class {
+      createBiquadFilter() {
+        return {
+          frequency: {}, Q: {},
+          getFrequencyResponse(_: Float32Array, magnitudes: Float32Array) { magnitudes.fill(sample); },
+        };
+      }
+    },
+    document: { createElement: () => ({ canPlayType: (mime: string) => mime.includes("mp4") ? "probably" : "" }) },
+  });
+}
+
+describe("frontend fingerprint", () => {
+  it("uses a canonical feature order and never returns raw signals", async () => {
+    const first = (await collectFrontendFingerprint(richContext(), { ...components, audio: "oscillator" }))!;
+    const second = await collectFrontendFingerprint(richContext(new Set([...adapter.features].reverse())), { ...components, audio: "oscillator" });
+    expect(first).toEqual(second);
+    expect(first.deviceFingerprint).toMatch(/^detail1_[0-9a-f]{24}$/);
+    expect(Object.keys(first.signals)).toEqual([
+      "gpuAdapter", "gpuFeatures", "gpuLimits", "audio", "filterResponse", "formats", "audioCodecs", "videoCodecs",
+    ]);
+    expect(JSON.stringify(first)).not.toMatch(/Example|timestamp-query|oscillator/);
+    const changed = (await collectFrontendFingerprint(richContext(new Set(["shader-f16"]), 0.4), components))!;
+    expect(changed.deviceId).toBe(first.deviceId);
+    expect(changed.deviceFingerprint).not.toBe(first.deviceFingerprint);
+    const comparison = compareFrontendFingerprints(first, changed);
+    expect(comparison.changed).toEqual(["gpuFeatures", "filterResponse"]);
+    expect(comparison.unavailable).toContain("audio");
+    expect(comparison.similarity).toBeCloseTo((2 / 3 + 0 + 1 + 1) / 4);
+  });
+
+  it("keeps other measurements when an API fails or returns invalid data", async () => {
+    for (const gpu of [undefined, { requestAdapter: () => null }, { requestAdapter: async () => { throw Error(); } }]) {
+      const result = await collectFrontendFingerprint(browser(gpu), components);
+      expect(Object.keys(result!.signals)).toEqual(["formats"]);
+    }
+    const blocked = await collectFrontendFingerprint(browser({ requestAdapter: () => ({}) }), components);
+    expect(Object.keys(blocked!.signals)).toEqual(["formats"]);
+    expect((await collectFrontendFingerprint(richContext(new Set(), NaN), components))!.signals.filterResponse).toBeUndefined();
+    expect(await collectFrontendFingerprint(browser(undefined, { Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: "UTC" }) }) } }), components)).toBeNull();
+    expect(await collectFrontendFingerprint(browser(undefined, { screen: null }))).toBeNull();
+  });
+
+  it("bounds a stalled GPU request and collects components when omitted", async () => {
+    vi.useFakeTimers();
+    try {
+      const task = collectFrontendFingerprint(browser({ requestAdapter: () => new Promise(() => {}) }));
+      await vi.advanceTimersByTimeAsync(801);
+      const result = await task;
+      expect(result!.signals.math).toBeDefined();
+      expect(result!.signals.gpuAdapter).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not score missing evidence or unrelated base profiles", () => {
+    const a: FrontendFingerprint = { deviceId: "a", deviceFingerprint: "detail", signals: { audio: "x", fonts: "f" } };
+    expect(compareFrontendFingerprints(a, a).similarity).toBeNull();
+    expect(compareFrontendFingerprints(a, { ...a, deviceId: "b" })).toMatchObject({
+      sameProfile: false, matched: [], changed: [], similarity: null, comparableFamilies: 0,
+    });
+  });
+});

@@ -2406,3 +2406,18 @@ a.btn {
 .device-inputs { margin: 0.3rem 0 0.75rem; font-size: 0.875rem; }
 .device-inputs summary { cursor: pointer; color: var(--accent-strong); }
 .device-inputs pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
+
+#device-fingerprint { font-size: clamp(0.78rem, 3.6vw, 1rem); }
+#fingerprint-signals { margin: 0; padding: 0; }
+#fingerprint-signals li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+#fingerprint-signals span { color: var(--good-text); font-size: 0.75rem; }
+#fingerprint-signals .changed span { color: var(--warn-text); }
+#fingerprint-signals code { font-size: 0.78rem; }

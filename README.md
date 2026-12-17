@@ -402,6 +402,49 @@ it. A different display, time zone or privacy setting can change it. Avoid
 using it for authentication, unique device counts or blocking. For a
 server-issued ID and a confidence score, use the separate matching API below.
 
+**Detailed frontend fingerprint**
+
+Two phones can have the same coarse `deviceId`. For more evidence, compare
+two locally collected scans. The optional second argument accepts
+`payload.components` from the same visit to reuse the existing audio,
+canvas and WebGL readings.
+
+```ts
+import { collectFrontendFingerprint, compareFrontendFingerprints } from "bot-signal/browser";
+
+const first = await collectFrontendFingerprint(window);
+// On a subsequent scan
+const second = await collectFrontendFingerprint(window);
+if (first && second) {
+  const { similarity, comparableFamilies, changed, unavailable } =
+    compareFrontendFingerprints(first, second);
+}
+```
+
+Each scan returns the stable `deviceId`, a more specific `deviceFingerprint`
+and per-signal SHA-256 digests scoped to the device profile. A missing base
+profile or no usable evidence returns `null`. The library sends and stores
+nothing for this API. The demo retains the previous scan in memory for
+**Identify again**. Offline audio uses no microphone or speaker.
+
+| Family | Readings |
+|---|---|
+| Graphics | WebGPU vendor and architecture, sorted features, 14 limits, WebGL renderer and capabilities |
+| Audio | Rendered compressed oscillator and biquad magnitude and phase at ten frequencies |
+| Rendering | Canvas pixels and measured fonts |
+| Display | Screen, media queries and touch support |
+| Compute | Logical CPUs and memory, math and floating-point representation |
+| Regional | Languages, Intl settings, date and number formatting |
+| Media | Six audio and six video codec support checks |
+
+A change to any reading or its availability can change the detailed hash.
+For equal base IDs, the comparison averages the fraction of matching shared
+readings in each family, giving each comparable family one vote. It ignores
+unavailable readings. Similarity is `null` for different base profiles or fewer
+than three shared families. A score of 1 only means the shared evidence agrees.
+Browser updates, privacy settings and different engines can change the result.
+Do not use it as proof of identity or as an automatic blocking rule.
+
 **Optional cross-browser grouping**
 
 Enable this on the server that handles requests from all browsers.
