@@ -249,8 +249,8 @@
               <p class="section__kicker">Device intelligence · self-hosted</p>
               <h2 id="device-title">What changes when you switch browsers?</h2>
               <p class="section__desc">
-                Your browser calculates one device ID from your device profile and fingerprint readings.
-                Different browsers can report different readings on the same device.
+                Your browser calculates one device ID from the inputs shown below.
+                Browsers with the same normalized inputs get the same ID.
                 Each browser keeps its own visitor history.
               </p>
             </div>
@@ -273,7 +273,7 @@
               <span class="device-card__meta" id="fingerprint-summary" role="status"></span>
               <details class="device-inputs">
                 <summary>Inspect WebGPU, audio and other signals</summary>
-                <p class="device-card__meta">On iOS, eight readings supplement the device profile. Choose Identify again to compare all available readings. Only shortened hashes are shown.</p>
+                <p class="device-card__meta">These readings affect similarity only. Choose Identify again to compare all available readings. Only shortened hashes are shown.</p>
                 <ul id="fingerprint-signals"></ul>
               </details>
               <span class="device-card__label">Your visitor ID</span>

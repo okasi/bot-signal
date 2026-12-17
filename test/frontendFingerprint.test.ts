@@ -46,7 +46,7 @@ describe("frontend fingerprint", () => {
     const first = (await collectFrontendFingerprint(richContext(), { ...components, audio: "oscillator" }))!;
     const second = await collectFrontendFingerprint(richContext(new Set([...adapter.features].reverse())), { ...components, audio: "oscillator" });
     expect(first).toEqual(second);
-    expect(first.deviceId).toMatch(/^detail1_[0-9a-f]{24}$/);
+    expect(first.deviceId).toMatch(/^fp1_[0-9a-f]{24}$/);
     expect(Object.keys(first.signals)).toEqual([
       "gpuAdapter", "gpuFeatures", "gpuLimits", "audio", "filterResponse", "formats", "audioCodecs", "videoCodecs",
     ]);
@@ -59,7 +59,7 @@ describe("frontend fingerprint", () => {
     expect(comparison.similarity).toBeCloseTo((2 / 3 + 0 + 1 + 1) / 4);
   });
 
-  it("isolates iOS reload noise while retaining stable distinctions and desktop behavior", async () => {
+  it("keeps browser-dependent readings out of iOS and desktop IDs", async () => {
     const scan = (canvas: string, languages: string, context = browser()) =>
       collectFrontendFingerprint(context, { ...components, canvas, languages });
     const first = (await scan("pixels1", "en", richContext()))!;
@@ -67,11 +67,22 @@ describe("frontend fingerprint", () => {
     expect(reload.deviceId).toBe(first.deviceId);
     expect(compareFrontendFingerprints(first, reload).changed).toEqual(["canvas"]);
     const changed = (await scan("pixels2", "fr", richContext()))!;
-    expect(changed.deviceId).not.toBe(first.deviceId);
+    expect(changed.deviceId).toBe(first.deviceId);
     expect(compareFrontendFingerprints(first, changed).changed).toEqual(["canvas", "languages"]);
     const desktop = browser(undefined, { navigator: { userAgent: "Windows NT", maxTouchPoints: 0 } });
     expect((await scan("a", "en", desktop))!.deviceId)
-      .not.toBe((await scan("b", "en", desktop))!.deviceId);
+      .toBe((await scan("b", "en", desktop))!.deviceId);
+  });
+
+  it("matches Safari and Opera on one Mac even with different graphics and audio", async () => {
+    const mac = (brand: string) => browser(undefined, {
+      navigator: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " + brand, maxTouchPoints: 0 },
+    });
+    const a = (await collectFrontendFingerprint(mac("Version/26 Safari/605"), { ...components, audio: "a", webgl: "Apple" }))!;
+    const b = (await collectFrontendFingerprint(mac("Chrome/145 OPR/130"), { ...components, audio: "b", webgl: "ANGLE" }))!;
+    expect(a.deviceId).toBe(b.deviceId);
+    expect(compareFrontendFingerprints(a, b).changed).toEqual(["webgl", "audio"]);
+    expect(await getFrontendDeviceId(browser())).not.toBe(a.deviceId);
   });
 
   it("keeps other measurements when an API fails or returns invalid data", async () => {
@@ -82,7 +93,7 @@ describe("frontend fingerprint", () => {
     const blocked = await collectFrontendFingerprint(browser({ requestAdapter: () => ({}) }), components);
     expect(Object.keys(blocked!.signals)).toEqual(["formats"]);
     expect((await collectFrontendFingerprint(richContext(new Set(), NaN), components))!.signals.filterResponse).toBeUndefined();
-    expect(await collectFrontendFingerprint(browser(undefined, { Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: "UTC" }) }) } }), components)).toBeNull();
+    expect(await collectFrontendFingerprint(browser(undefined, { Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: "UTC" }) }) } }), components)).toMatchObject({ signals: {} });
     expect(await collectFrontendFingerprint(browser(undefined, { screen: null }))).toBeNull();
   });
 
