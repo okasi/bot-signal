@@ -26,6 +26,10 @@ export interface ServerClientContext {
   tlsFingerprint?: string;
   /** Defaults to `ja3` */
   tlsFingerprintType?: "ja3" | "ja4";
+  /**
+   * HTTP User-Agent. Leave the property out when you do not collect it; pass it
+   * as `undefined` or empty when the request had none (`missing-user-agent`).
+   */
   userAgent?: string;
   /** User-Agent reported by browser JavaScript, for header/realm comparison */
   clientUserAgent?: string;
@@ -45,6 +49,11 @@ export interface ServerClientContext {
   secFetchSite?: string;
   secFetchMode?: string;
   secFetchDest?: string;
+  /**
+   * Whether the client connected over HTTPS. Browsers send Client Hints only
+   * to secure origins, so `missing-client-hints` needs this to be `true`.
+   */
+  isHttps?: boolean;
   /** ISO 3166-1 alpha-2 country code from GeoIP */
   ipCountry?: string;
   /** Whether the IP is a known datacenter/hosting range (auto-detected or manual) */
@@ -108,6 +117,7 @@ export interface ServerClientResult {
     secFetchSite?: string;
     secFetchMode?: string;
     secFetchDest?: string;
+    isHttps?: boolean;
     ipCountry?: string;
     isDatacenterIp?: boolean;
     isAbuseListedIp?: boolean;

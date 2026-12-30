@@ -2,7 +2,7 @@ import { defineConfig } from "tsup";
 
 export default defineConfig([
   {
-    entry: ["src/index.ts", "src/browser.ts", "src/server.ts", "src/edge.ts"],
+    entry: ["src/index.ts", "src/browser.ts", "src/server.ts", "src/edge.ts", "src/challenge.ts"],
     format: ["esm", "cjs"],
     dts: true,
     sourcemap: true,

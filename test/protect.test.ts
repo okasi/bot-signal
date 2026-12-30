@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as edge from "../src/edge.js";
 import {
   challengeDifficulty,
@@ -7,6 +7,7 @@ import {
   createChallenge,
   createDeviceIntelligence,
   createIdentifyHandler,
+  createVisitPass,
   decide,
   DEFAULT_POLICIES,
   MemoryVisitorStore,
@@ -192,7 +193,7 @@ describe("challenges and tokens", () => {
   });
 
   it("detects insufficient work deterministically", async () => {
-    const secret = "secret";
+    const secret = SALT;
     const challenge = await createChallenge(secret, { eventId: "e", action: "a", difficulty: 24, ttlMs: 1000, now: 0 });
     expect(challenge.difficulty).toBe(24);
     expect((await createChallenge(secret, { eventId: "e", action: "a", difficulty: 1, ttlMs: 1, now: 0 })).difficulty).toBe(12);
@@ -202,8 +203,8 @@ describe("challenges and tokens", () => {
   });
 
   it("verifies tokens without an action filter", async () => {
-    const token = await signToken("s", { eventId: "e", visitorId: "v", action: "a", decision: "allow", challengePassed: false, expiresAt: 10, nonce: "n" });
-    expect(await checkToken("s", token, undefined, 0)).toMatchObject({ ok: true });
+    const token = await signToken(SALT, { eventId: "e", visitorId: "v", action: "a", decision: "allow", challengePassed: false, expiresAt: 10, nonce: "n" });
+    expect(await checkToken(SALT, token, undefined, 0)).toMatchObject({ ok: true });
   });
 });
 
@@ -218,6 +219,144 @@ describe("solver", () => {
     const solved = await solveChallenge({ ...challenge, difficulty: 8 }, { batchSize: 1 });
     expect(solved.hashes).toBe(solved.nonce + 1);
     expect(leadingZeroBits(sha256Words(`solver${solved.nonce}`))).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe("worker solver", () => {
+  const challenge = { algorithm: "sha256-leading-zero-bits" as const, salt: "worker", difficulty: 8, expiresAt: 0, eventId: "e", action: "a", signature: "s" };
+  type Mode = "run" | "error" | "throw" | "hang";
+
+  /** Runs the real worker source, or fails the way a browser does. */
+  function stubWorker(mode: Mode) {
+    const terminate = vi.fn();
+    const revoke = vi.fn();
+    const preventDefault = vi.fn();
+    let source: Promise<string>;
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+      createObjectURL: (blob: Blob) => {
+        source = blob.text();
+        return "blob:solver";
+      },
+      revokeObjectURL: revoke,
+    }));
+    vi.stubGlobal("Worker", class {
+      onmessage?: (event: { data: unknown }) => void;
+      onerror?: (event: { preventDefault: () => void }) => void;
+      terminate = terminate;
+      constructor() {
+        if (mode === "throw") throw new Error("SecurityError");
+      }
+      async postMessage(data: unknown) {
+        if (mode === "error") this.onerror!({ preventDefault });
+        if (mode !== "run") return;
+        const self = { postMessage: (nonce: number) => this.onmessage!({ data: nonce }) } as { postMessage: unknown; onmessage?: (event: unknown) => void };
+        new Function("self", await source)(self);
+        self.onmessage!({ data });
+      }
+    });
+    return { terminate, revoke, preventDefault };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("solves in a worker with the same result as the main thread, then cleans up", async () => {
+    const expected = await solveChallenge(challenge, { worker: false });
+    const { terminate, revoke } = stubWorker("run");
+    expect((await solveChallenge(challenge)).nonce).toBe(expected.nonce);
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledWith("blob:solver");
+  });
+
+  it.each(["error", "throw"] as const)("falls back to the main thread when the worker is blocked (%s)", async (mode) => {
+    const { revoke } = stubWorker(mode);
+    const solved = await solveChallenge(challenge);
+    expect(leadingZeroBits(sha256Words(`worker${solved.nonce}`))).toBeGreaterThanOrEqual(8);
+    expect(revoke).toHaveBeenCalledOnce();
+  });
+
+  it("times out and stops a worker that never answers", async () => {
+    const { terminate } = stubWorker("hang");
+    await expect(solveChallenge(challenge, { timeoutMs: 5 })).rejects.toThrow(/timed out/);
+    expect(terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("standalone challenge helpers", () => {
+  const input = { eventId: "e", action: "a", difficulty: 12, ttlMs: 1000, now: 0 };
+  const claims = { eventId: "e", visitorId: "v", action: "a", decision: "allow" as const, challengePassed: false, expiresAt: 10, nonce: "n" };
+
+  it.each(["", "x".repeat(31), undefined as unknown as string])("rejects the short secret %j everywhere", async (secret) => {
+    await expect(createChallenge(secret, input)).rejects.toThrow(/at least 32 characters/);
+    await expect(checkChallengeSolution(secret, null, 0)).rejects.toThrow(/at least 32 characters/);
+    await expect(signToken(secret, claims)).rejects.toThrow(/at least 32 characters/);
+    await expect(checkToken(secret, "a.b.c", undefined, 0)).rejects.toThrow(/at least 32 characters/);
+    expect(() => createVisitPass({ secret })).toThrow(/at least 32 characters/);
+  });
+
+  it("rejects a reused solution only when given consumeOnce", async () => {
+    const challenge = await createChallenge(SALT, input);
+    const solution = { challenge, nonce: (await solveChallenge(challenge)).nonce };
+    expect((await checkChallengeSolution(SALT, solution, 0)).ok).toBe(true);
+    expect((await checkChallengeSolution(SALT, solution, 0)).ok).toBe(true);
+
+    const used = new Set<string>();
+    const consumeOnce = vi.fn((key: string) => !used.has(key) && Boolean(used.add(key)));
+    expect((await checkChallengeSolution(SALT, { challenge, nonce: invalidNonce(challenge) }, 0, { consumeOnce })).ok).toBe(false);
+    expect(consumeOnce).not.toHaveBeenCalled();
+    expect((await checkChallengeSolution(SALT, solution, 0, { consumeOnce })).ok).toBe(true);
+    expect(consumeOnce).toHaveBeenCalledWith(`challenge:${challenge.salt}`, 1000);
+    expect(await checkChallengeSolution(SALT, solution, 0, { consumeOnce })).toEqual({ ok: false, reason: "replayed" });
+  });
+});
+
+describe("createVisitPass", () => {
+  it("exchanges one solved puzzle for one reusable pass without identifiers", async () => {
+    const time = clock();
+    const visits = createVisitPass({ secret: SALT, now: time.now, difficulty: 12 });
+    const challenge = await visits.createChallenge("read");
+    const solution = { challenge, nonce: (await solveChallenge(challenge)).nonce };
+    const redeemed = await visits.redeem(solution);
+    expect(redeemed.valid).toBe(true);
+    expect(await visits.redeem(solution)).toEqual({ valid: false, reason: "replayed", pass: null });
+
+    const issuedAt = time.now();
+    for (let use = 0; use < 2; use += 1) {
+      expect(await visits.verify(redeemed.pass, { action: "read" })).toEqual({
+        valid: true,
+        reason: null,
+        claims: { action: "read", challengePassed: true, issuedAt, expiresAt: issuedAt + 30 * 60_000 },
+      });
+    }
+    expect(await visits.verify(redeemed.pass, { action: "write" })).toEqual({ valid: false, reason: "wrong-action", claims: null });
+    time.advance(30 * 60_000 + 1);
+    expect((await visits.verify(redeemed.pass)).reason).toBe("expired");
+  });
+
+  it("issues passes directly and keeps them apart from other tokens and secrets", async () => {
+    const visits = createVisitPass({ secret: SALT });
+    expect(await visits.createChallenge()).toMatchObject({ action: "default", difficulty: 16 });
+    const pass = await visits.issue();
+    expect((await visits.verify(pass)).claims).toMatchObject({ action: "default", challengePassed: false });
+    expect((await createVisitPass({ secret: `${SALT}-other` }).verify(pass)).reason).toBe("bad-signature");
+    expect((await createDeviceIntelligence({ salt: SALT }).verifyToken(pass)).reason).toBe("malformed");
+    expect((await visits.verify(undefined)).reason).toBe("malformed");
+  });
+
+  it("forgets used puzzles after they expire and accepts a shared consumeOnce", async () => {
+    const time = clock();
+    const visits = createVisitPass({ secret: SALT, now: time.now, difficulty: 12, challengeTtlMs: 1000 });
+    for (let visit = 0; visit < 2; visit += 1) {
+      const challenge = await visits.createChallenge();
+      const solution = { challenge, nonce: (await solveChallenge(challenge)).nonce };
+      expect((await visits.redeem(solution)).valid).toBe(true);
+      expect((await visits.redeem(solution)).reason).toBe("replayed");
+      time.advance(2000);
+      expect((await visits.redeem(solution)).reason).toBe("expired");
+    }
+
+    const shared = createVisitPass({ secret: SALT, difficulty: 12, consumeOnce: async () => false });
+    const challenge = await shared.createChallenge();
+    expect((await shared.redeem({ challenge, nonce: (await solveChallenge(challenge)).nonce })).reason).toBe("replayed");
   });
 });
 

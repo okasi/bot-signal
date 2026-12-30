@@ -85,6 +85,7 @@ function buildResultContext(
     secFetchSite: context.secFetchSite,
     secFetchMode: context.secFetchMode,
     secFetchDest: context.secFetchDest,
+    isHttps: context.isHttps,
     ipCountry: context.ipCountry,
     isDatacenterIp: context.isDatacenterIp,
     isAbuseListedIp: context.isAbuseListedIp,

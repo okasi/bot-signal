@@ -18,11 +18,10 @@ import {
   checkToken,
   createChallenge,
   signToken,
-  type ChallengeFailure,
   type TokenClaims,
   type TokenFailure,
 } from "./challenge.js";
-import { deriveSecret, randomId } from "./crypto.js";
+import { assertSecret, deriveSecret, randomId } from "./crypto.js";
 import { decide, resolvePolicy } from "./decide.js";
 import type {
   DeviceIntelligenceOptions,
@@ -65,7 +64,6 @@ const WINDOWS: Array<[keyof VelocityWindow, number]> = [
 ];
 const MAX_INDEX_KEYS = 12;
 const MAX_STORAGE_TOKENS = 5;
-const MIN_SALT_LENGTH = 32;
 const AMBIGUITY_MARGIN = 0.02;
 const AUTOMATION_KINDS: readonly AutomationKind[] = [
   "unknown",
@@ -287,9 +285,7 @@ function mergeRequestContext(
 export function createDeviceIntelligence(
   options: DeviceIntelligenceOptions,
 ): DeviceIntelligence {
-  if (typeof options.salt !== "string" || options.salt.length < MIN_SALT_LENGTH) {
-    throw new Error(`bot-signal: salt must be a secret string of at least ${MIN_SALT_LENGTH} characters`);
-  }
+  assertSecret(options.salt, "salt");
 
   const now = options.now ?? Date.now;
   const store = options.store ?? new MemoryVisitorStore({ now });
@@ -465,14 +461,13 @@ export function createDeviceIntelligence(
 
   async function verifyChallenge(solution: unknown): Promise<ChallengeVerification> {
     const [, challengeSecret] = await secrets;
-    const checked = await checkChallengeSolution(challengeSecret, solution, now());
+    const checked = await checkChallengeSolution(challengeSecret, solution, now(), {
+      consumeOnce: (key, expiresAt) => store.consumeOnce(key, expiresAt),
+    });
     if (!checked.ok) {
       return { valid: false, reason: checked.reason, token: null };
     }
     const { challenge } = checked;
-    if (!(await store.consumeOnce(`challenge:${challenge.salt}`, challenge.expiresAt))) {
-      return { valid: false, reason: "replayed" satisfies ChallengeFailure, token: null };
-    }
     const event = await store.getEvent(challenge.eventId);
     if (!event) {
       return { valid: false, reason: "expired", token: null };

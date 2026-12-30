@@ -11,7 +11,7 @@ const SCRIPTING_USER_AGENT_PATTERNS: Array<{
   {
     kind: "python",
     pattern:
-      /(?:^|[\s;(])(?:python-requests|urllib3|python-urllib|aiohttp|httpx)\/\d+(?:\.\d+)*(?=$|[\s;)])/i,
+      /(?:^|[\s;(])(?:python-requests|urllib3|python-urllib|aiohttp|(?:python-)?httpx)\/\d+(?:\.\d+)*(?=$|[\s;)])/i,
   },
   {
     kind: "go",
@@ -41,7 +41,7 @@ const BOT_USER_AGENT_PATTERNS: Array<{
   {
     kind: "crawler",
     pattern:
-      /(?:^|[\s;(])(?:Googlebot(?:-[A-Za-z]+)?|Google-InspectionTool|GoogleOther(?:-[A-Za-z]+)?|bingbot|Baiduspider|YandexBot|DuckDuckBot|Applebot|PetalBot|AhrefsBot|SemrushBot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Amazonbot|Bytespider|CCBot|PerplexityBot|YouBot|facebookexternalhit|Twitterbot)\/\d+(?:\.\d+)*(?=$|[\s;)])/i,
+      /(?:^|[\s;(])(?:Googlebot(?:-[A-Za-z]+)?|Google-InspectionTool|GoogleOther(?:-[A-Za-z]+)?|bingbot|Baiduspider|YandexBot|DuckDuckBot|Applebot|PetalBot|AhrefsBot|SemrushBot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|meta-externalagent|Amazonbot|Bytespider|CCBot|PerplexityBot|YouBot|facebookexternalhit|Twitterbot)\/\d+(?:\.\d+)*(?=$|[\s;)])/i,
   },
   {
     kind: "crawler",
@@ -50,7 +50,13 @@ const BOT_USER_AGENT_PATTERNS: Array<{
   },
   {
     kind: "http-client",
-    pattern: /(?:^|[\s;(])Wget\/\d+(?:\.\d+)*(?=$|[\s;)])/i,
+    pattern:
+      /(?:^|[\s;(])(?:Wget|axios|undici|Deno|Scrapy|libwww-perl)\/\d+(?:\.\d+)*(?:[-+][\w.+-]+)?(?=$|[\s;)])/i,
+  },
+  {
+    // Node's built-in fetch sends the bare word `node`; the undici package sends `undici`.
+    kind: "http-client",
+    pattern: /^\s*(?:node|undici)\s*$/i,
   },
   {
     kind: "browser-automation",

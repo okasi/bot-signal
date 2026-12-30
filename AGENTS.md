@@ -23,7 +23,8 @@ bot/HTTP-client/automation User-Agent token parsing.
 
 Entry points: `src/index.ts` (full API), `src/browser.ts` (browser-only),
 `src/server.ts` (server-only, Node), `src/edge.ts` (engine + portable
-`detectServerClient`, WebCrypto only). The package.json `exports` map routes the root
+`detectServerClient`, WebCrypto only), `src/challenge.ts` (puzzle and visit
+passes only, both sides, WebCrypto only). The package.json `exports` map routes the root
 import to the browser build under the `browser` condition so browser bundlers
 never see `node:fs`. `src/version.ts` provides `VERSION`. Build output: `dist/` (tsup — ESM + CJS + IIFE
 `browser.global.js` for CDNs).
@@ -52,18 +53,20 @@ src/
     enrich.ts                 # auto-fill context from clientIp
     analysis.ts               # request contradictions + trusted crawler-verification verdict
     scoring.ts                # detectServerClient(Async)
+    headers.ts                # contextFromHeaders (no IP, TLS or crawler verdict: those need trusted infrastructure)
     tls.ts                    # JA3 blocklist + UA mismatch
     timezone.ts               # TZ offset + accept-language checks
     types.ts
+  challenge.ts                # challenge entry (puzzle + visit passes, no detection code)
   edge.ts                     # edge entry (engine + portable request scoring, no Node built-ins)
   identification/             # browser: components (canvas/audio/webgl/fonts…), smart signals, identify() / protect() client
     frontendFingerprint.ts    # optional browser-only evidence and similarity, separate from the device payload and server scoring
     frontendDeviceId.ts       # stateless origin-scoped profile for the live demo, independent of server IDs
     hash.ts                   # isomorphic hash64 for in-page component hashing
     sha256.ts                 # pure-JS SHA-256 + leadingZeroBits (shared by solver and verifier)
-    challenge.ts              # solveChallenge: batched proof-of-work, yields to the event loop
+    challenge.ts              # solveChallenge: Web Worker proof-of-work, batched main-thread fallback
   engine/                     # identification engine, WebCrypto only: payload validation, HMAC digests + fuzzy matching,
-                              # store (consumeOnce), velocity, suspect score, decide/policies, challenges, tokens, sealing, Fetch handler
+                              # visitPass.ts (pass without identity), store (consumeOnce), velocity, suspect score, decide/policies, challenges, tokens, sealing, Fetch handler
   server/scoreCore.ts         # sync detectServerClient (no GeoIP/IP-list imports; safe for edge)
   server/scoring.ts           # re-exports scoreCore + detectServerClientAsync (enrichment)
   server/deviceIntelligence.ts # Node createDeviceIntelligence (defaults to detectServerClientAsync)
@@ -157,7 +160,7 @@ Prefer low false-positive signals. Use weighted scoring for ambiguous checks.
 
 Unit tests prove the logic; they cannot prove the premise. Before adding a
 check that asserts "real browsers always do X", measure X in a real browser —
-repeatedly, and on more than one origin. Two premises have already failed that
+repeatedly, and on more than one origin. Three premises have already failed that
 test in this repo:
 
 - `screen.colorDepth` does not track the CSS `color` query (Opera reports 24 on
@@ -166,6 +169,10 @@ test in this repo:
 - `canvas.toDataURL()` is not byte-stable. Identical pixels produced different
   PNG encodings on the same Chromium build depending on the page's origin, so
   `isCanvasNoiseInjected` compares `getImageData` pixels instead.
+
+- Chromium does not send `sec-ch-ua` with worker script requests, even over
+  HTTPS, and never sends it over plain HTTP. `isMissingClientHints` exempts the
+  first and needs `isHttps` for the second.
 
 Anything a browser's fingerprint protection is free to rewrite — locale,
 `hardwareConcurrency`, UA strings, colour depth — is too soft to judge a client
@@ -189,12 +196,16 @@ touch.
   `components.ts`, a weight in `COMPONENT_WEIGHTS`, and tests. Only add
   components measured stable across reloads and origins in a real browser.
 - `src/engine/` uses WebCrypto (`crypto.subtle`) only — never import `node:*`
-  there or from `src/server/scoreCore.ts`; `dist/edge.js`, `dist/browser.js`
+  there or from `src/server/scoreCore.ts`; `dist/edge.js`, `dist/challenge.js`, `dist/browser.js`
   and `dist/browser.global.js` must stay free of Node imports.
 - Secrets for tokens and challenges are derived from the `salt` with
   `deriveSecret(salt, purpose)`; never reuse the raw salt as a key.
 - Challenges and tokens are HMAC-signed, expiring and single-use via
   `VisitorStore.consumeOnce`. Database stores must implement it atomically.
+- `checkChallengeSolution` and `checkToken` are stateless. Callers handle reuse,
+  through `consumeOnce` or by recording the token nonce.
+- The solver's worker runs `createSha256.toString()`. Keep that function
+  self-contained: no imports, module variables or syntax that needs a helper.
 - Decision reasons stay server-side: the Fetch handler never returns them.
 - MemoryVisitorStore indexes events by visitor, IP and linked ID. TimeIndex
   orders expiry and eviction by timestamp. Keep replay deadlines separate.
@@ -258,7 +269,7 @@ server 0.5.
 ## Package publishing
 
 `package.json` `files`: `["dist", "data"]`  
-Exports: `.` (browser condition → `dist/browser.*`), `./browser`, `./server`, `./edge`,
+Exports: `.` (browser condition → `dist/browser.*`), `./browser`, `./server`, `./edge`, `./challenge`,
 each with ESM + CJS + split `.d.ts`/`.d.cts`. CDN: `unpkg`/`jsdelivr` point at
 `dist/browser.global.js` (IIFE, global `BotSignal`). Keep `publint` and
 `@arethetypeswrong/cli` green when touching the exports map.

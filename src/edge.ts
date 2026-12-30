@@ -7,6 +7,8 @@
 export { createDeviceIntelligence } from "./engine/identify.js";
 export * from "./engine/index.js";
 export { aggregateServerSuspicionScore, DEFAULT_SERVER_THRESHOLD, detectServerClient } from "./server/scoreCore.js";
+export { contextFromHeaders } from "./server/headers.js";
+export type { HeadersLike } from "./server/headers.js";
 export type {
   ServerClientContext,
   ServerClientResult,

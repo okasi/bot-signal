@@ -75,12 +75,12 @@ if (!isHuman(window)) {
 ### Server — score a request in one call
 
 ```ts
-import { detectServerClientAsync } from "bot-signal";
+import { contextFromHeaders, detectServerClientAsync } from "bot-signal";
 
 const result = await detectServerClientAsync({
+  ...contextFromHeaders(req.headers),
   clientIp: req.ip,
   clientTimezone: req.headers["x-timezone"],
-  userAgent: req.headers["user-agent"],
   tlsFingerprint: req.headers["x-ja3-hash"],
 });
 
@@ -109,6 +109,7 @@ if (!result.isLegitClient) {
 | `bot-signal/browser` | Instant + behavioral + device identification and protection | Browser |
 | `bot-signal/server` | Server detection + device intelligence (GeoIP, bundled IP lists) | Node 24.x ≥ 24.15.0 or Node ≥ 26.13.0 |
 | `bot-signal/edge` | Device intelligence + portable request scoring, WebCrypto only, no Node built-ins | Cloudflare Workers, Vercel Edge, Deno, Bun, browsers |
+| `bot-signal/challenge` | Only the proof-of-work puzzle and visit passes, for both sides. No detection code or IP data | Browser + any WebCrypto runtime |
 
 No bundler? Load the global build from a CDN:
 
@@ -198,24 +199,24 @@ await detector.observe(8_000);
 
 ```ts
 const result = await detectServerClientAsync({
+  ...contextFromHeaders(req.headers), // User-Agent, Accept-Language, sec-ch-ua*, sec-fetch-*, isHttps
   clientIp: req.ip,
   clientTimezone: req.headers["x-timezone"],
   tlsFingerprint: req.headers["x-ja3-hash"],
-  userAgent: req.headers["user-agent"],
   clientUserAgent: req.body.browser?.userAgent,
   clientLanguage: req.body.browser?.language,
   clientLanguages: req.body.browser?.languages,
   clientPlatform: req.body.browser?.platform,
-  secChUa: req.headers["sec-ch-ua"],
-  secChUaPlatform: req.headers["sec-ch-ua-platform"],
-  secChUaMobile: req.headers["sec-ch-ua-mobile"],
-  secFetchSite: req.headers["sec-fetch-site"],
-  secFetchMode: req.headers["sec-fetch-mode"],
-  secFetchDest: req.headers["sec-fetch-dest"],
   // Set only from trusted edge verification, never a client header:
   crawlerVerificationStatus: req.botIdentity?.status,
 });
 ```
+
+`contextFromHeaders` accepts Fetch `Headers` or a plain object such as Node's
+`req.headers`. It never reads the client IP, TLS fingerprint or crawler verdict,
+because a client can forge those headers. Add them from sources you trust.
+It sets `isHttps` from `x-forwarded-proto`. If your proxy does not send that
+header, set `isHttps` yourself to enable `missing-client-hints`.
 
 `tlsFingerprint` must come from infrastructure that actually terminated the
 TLS connection (for example, trusted reverse-proxy metadata). Strip any
@@ -308,8 +309,11 @@ allowed only where `allowVerifiedBots` is set, clear automation is blocked,
 the suspect score is compared to `challengeAt` / `blockAt`, and velocity
 limits (`maxAccountsPerDevice`, `maxDevicesPerIp`) trigger a challenge. A
 challenge is an HMAC-signed, expiring SHA-256 puzzle (16–22 leading zero bits,
-harder for riskier visitors) that the browser solves in batches without
-blocking the page, typically in well under a second. The solution is
+harder for riskier visitors) that the browser solves in a Web Worker,
+typically in well under a second. If the page cannot start a worker, the
+puzzle runs on the main thread in small batches. The worker loads from a
+`blob:` URL, so a CSP needs `worker-src blob:` to allow it. Pass
+`solve: { worker: false }` to always use the main thread. The solution is
 verified once; then a signed `bst1.` token is issued, valid for 5 minutes and
 consumable once.
 
@@ -326,12 +330,71 @@ consumable once.
 unit-test your own policies. Reasons are returned to your server
 (`identify().reasons`) and never sent to the visitor.
 
-**What proof-of-work does and does not do.** It makes abuse at volume pay
-in CPU time and stops naive scripts that never run JavaScript. It does not
-stop one determined bot with a real browser; that is what the detection
-layers, velocity limits and blocking are for. Use a database `VisitorStore`
+**The puzzle limits volume. It does not prove a human.** It makes abuse at
+volume pay in CPU time and stops naive scripts that never run JavaScript. Any
+program can solve it, including a script without a browser, so read
+`challengePassed` as "spent some CPU", not "is a person". Stopping a
+determined bot is the job of the detection layers, velocity limits and blocking. Use a database `VisitorStore`
 with an atomic `consumeOnce` (for example Redis `SET NX` or a unique insert)
 when you run several instances, so tokens and challenges stay single-use.
+
+### Puzzle only: `bot-signal/challenge`
+
+Use `createVisitPass` when you want to slow down bulk traffic without
+identifying anyone. A visitor solves one puzzle and gets a signed pass that
+works until it expires. The pass holds an action and timestamps. It needs no
+fingerprint, visitor ID or database.
+
+```ts
+// server
+import { createVisitPass } from "bot-signal/challenge";
+
+const visits = createVisitPass({ secret: process.env.VISIT_SECRET! }); // at least 32 characters
+
+const challenge = await visits.createChallenge("read");  // send this to the browser
+const { pass } = await visits.redeem(solution);          // null if the solution is wrong or reused
+const { valid } = await visits.verify(pass, { action: "read" }); // on each request
+```
+
+```ts
+// browser
+import { solveChallenge } from "bot-signal/challenge";
+
+const { nonce } = await solveChallenge(challenge);
+const solution = { challenge, nonce }; // post this back, then keep the pass in a cookie
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `ttlMs` | 30 minutes | How long a pass works |
+| `challengeTtlMs` | 2 minutes | Time allowed to solve and redeem a puzzle |
+| `difficulty` | 16 | Leading zero bits, 12 to 24. Each extra bit doubles the work |
+| `consumeOnce` | In-process memory | Makes each puzzle buy one pass. Share it across instances |
+
+`visits.issue(action)` hands out a pass without a puzzle. A pass is reusable and
+not tied to a device, so anyone who copies it can use it until it expires. Keep
+`ttlMs` short and rate-limit by pass or IP if sharing matters.
+
+**Lower-level functions do not stop reuse on their own.** `verifyChallenge`,
+`verifyToken` and `redeem` reject a repeated solution or token for you. If you
+call these directly, reuse is your responsibility:
+
+- `checkChallengeSolution(secret, solution, now)` accepts the same solution until
+  it expires. Pass `consumeOnce` to make it single-use:
+
+  ```ts
+  await checkChallengeSolution(secret, solution, Date.now(), {
+    // true the first time a key is seen, false after that; must be atomic
+    consumeOnce: async (key, expiresAt) =>
+      (await redis.set(key, "1", { NX: true, PXAT: expiresAt })) === "OK",
+  });
+  ```
+
+- `checkToken(secret, token, action, now)` accepts the same token until it
+  expires. Record `claims.nonce` until `claims.expiresAt` and reject repeats.
+
+All four of `createChallenge`, `checkChallengeSolution`, `signToken` and
+`checkToken` reject secrets shorter than 32 characters.
 
 ### Use cases
 
@@ -711,9 +774,11 @@ the logic.
 | ID | Weight | Confidence | Description |
 |----|--------|------------|-------------|
 | `scripting-user-agent` | 0.75 | medium | UA claims curl/Python/Go/Java |
-| `bot-user-agent` | 0.90 | high | UA claims a conservative known bot, HTTP-client, or automation product token |
+| `bot-user-agent` | 0.90 | high | UA claims a conservative known bot, HTTP client (Wget, Node, undici, Deno, axios, Scrapy, libwww-perl), or automation product token |
+| `missing-user-agent` | 0.60 | medium | `userAgent` was passed but is empty. Leaving the property out means "not collected" and is not flagged |
 | `crawler-identity-spoofed` | 0.95 | high | Trusted Web Bot Auth, FCrDNS/CIDR, or equivalent verification rejected a crawler claim |
 | `client-hints-mismatch` | 0.65 | high | Chromium UA version conflicts with `sec-ch-ua` |
+| `missing-client-hints` | 0.30 | medium | Chrome 89+ UA without `sec-ch-ua` when `isHttps` is true. WebViews and worker script requests are exempt |
 | `client-user-agent-mismatch` | 0.80 | high | HTTP UA conflicts with `navigator.userAgent` from a client beacon |
 | `client-language-mismatch` | 0.45 | medium | Accept-Language conflicts with Navigator languages |
 | `client-platform-mismatch` | 0.55 | high | UA OS conflicts with Navigator or UA-CH platform |
@@ -841,7 +906,9 @@ import {
   isTlsUserAgentMismatch,
   isValidJa3Hash,
   KNOWN_SUSPICIOUS_TLS_FINGERPRINTS,
+  contextFromHeaders,
   createDeviceIntelligence, createIdentifyHandler, MemoryVisitorStore,
+  createVisitPass,
   decide, resolvePolicy, DEFAULT_POLICIES, sealResult, unsealResult,
   VERSION as serverVersion,
 } from "bot-signal/server";
@@ -915,13 +982,13 @@ if (!server.isLegitClient) return res.status(403).end();
 ### Express middleware
 
 ```ts
-import { detectServerClientAsync } from "bot-signal";
+import { contextFromHeaders, detectServerClientAsync } from "bot-signal";
 
 app.use(async (req, res, next) => {
   const result = await detectServerClientAsync({
+    ...contextFromHeaders(req.headers),
     clientIp: req.ip,
     clientTimezone: req.headers["x-timezone"],
-    userAgent: req.headers["user-agent"],
     tlsFingerprint: req.headers["x-ja3-hash"],
   });
 

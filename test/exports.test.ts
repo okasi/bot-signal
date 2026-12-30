@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as browserApi from "../src/browser.js";
+import * as challengeApi from "../src/challenge.js";
+import * as edgeApi from "../src/edge.js";
 import * as rootApi from "../src/index.js";
 import * as serverApi from "../src/server.js";
 
@@ -49,6 +51,29 @@ describe("public entry points", () => {
       detectServerClientAsync: expect.any(Function),
       getIpListChecker: expect.any(Function),
     });
+  });
+
+  it("exports only the puzzle and passes from the challenge entry", () => {
+    expect(Object.keys(challengeApi).sort()).toEqual([
+      "MAX_DIFFICULTY",
+      "MIN_DIFFICULTY",
+      "VERSION",
+      "checkChallengeSolution",
+      "checkToken",
+      "createChallenge",
+      "createVisitPass",
+      "signToken",
+      "solveChallenge",
+    ]);
+  });
+
+  it("exports createVisitPass and contextFromHeaders from every server entry", () => {
+    for (const api of [rootApi, serverApi, edgeApi]) {
+      expect(api).toMatchObject({
+        createVisitPass: expect.any(Function),
+        contextFromHeaders: expect.any(Function),
+      });
+    }
   });
 
   it("exports VERSION from all entry points", () => {

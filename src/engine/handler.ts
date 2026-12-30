@@ -1,3 +1,4 @@
+import { contextFromHeaders } from "../server/headers.js";
 import type { ServerClientContext } from "../server/types.js";
 import type { DeviceIntelligence } from "./identify.js";
 import { InvalidPayloadError } from "./payload.js";
@@ -79,16 +80,11 @@ export function buildRequestContext(
 ): ServerClientContext {
   const forwarded = header(request, options.trustProxyHeader)?.split(",")[0]?.trim();
   const crawler = header(request, options.crawlerVerificationHeader);
+  const context = contextFromHeaders(request.headers);
   return {
+    ...context,
+    isHttps: context.isHttps ?? new URL(request.url).protocol === "https:",
     clientIp: options.getClientIp?.(request) ?? (forwarded || undefined),
-    userAgent: header(request, "user-agent"),
-    acceptLanguage: header(request, "accept-language"),
-    secChUa: header(request, "sec-ch-ua"),
-    secChUaPlatform: header(request, "sec-ch-ua-platform"),
-    secChUaMobile: header(request, "sec-ch-ua-mobile"),
-    secFetchSite: header(request, "sec-fetch-site"),
-    secFetchMode: header(request, "sec-fetch-mode"),
-    secFetchDest: header(request, "sec-fetch-dest"),
     tlsFingerprint: header(request, options.tlsFingerprintHeader),
     crawlerVerificationStatus:
       crawler === "verified" || crawler === "spoofed" || crawler === "unverified"

@@ -5,6 +5,7 @@ import os from "node:os";
 import {
   aggregateServerSuspicionScore,
   buildServerSignals,
+  contextFromHeaders,
   createIpListChecker,
   detectServerClient,
   detectServerClientAsync,
@@ -26,6 +27,8 @@ import {
   isKnownSuspiciousTlsFingerprint,
   isMissingTlsFingerprint,
   isMissingBrowserHeaders,
+  isMissingClientHints,
+  isMissingUserAgent,
   isScriptingUserAgent,
   isTimezoneMismatch,
   isTlsUserAgentMismatch,
@@ -37,6 +40,7 @@ import {
   resetIpListCheckerCache,
   resolveServerConfidence,
 } from "../src/server/index.js";
+import { buildRequestContext } from "../src/engine/handler.js";
 
 const CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36";
@@ -1426,5 +1430,117 @@ describe("enrichServerContext", () => {
 
     expect(enriched.ipCountry).toBe("US");
     expect(enriched.ipTimezone).toBeTruthy();
+  });
+});
+
+describe("self-declared clients and missing headers", () => {
+  it.each([
+    "node",
+    "undici",
+    "undici/6.21.0",
+    "Deno/2.1.4",
+    "axios/1.7.0-beta.1",
+    "Scrapy/2.11.2 (+https://scrapy.org)",
+    "lwp-request/6.72 libwww-perl/6.72",
+    "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+  ])("blocks %s", (userAgent) => {
+    expect(isBotUserAgent(userAgent)).toBe(true);
+    expect(detectServerClient({ userAgent }).isLegitClient).toBe(false);
+  });
+
+  it.each(["python-httpx/0.27.0", "httpx/0.27.0"])("attributes %s to Python", (userAgent) => {
+    expect(detectServerClient({ userAgent }).automation.kind).toBe("python");
+  });
+
+  it.each([
+    CHROME_UA,
+    "Mozilla/5.0 (X11; Linux x86_64) node",
+    "nodeapp",
+    "MyAxios/1.0",
+    "Denon/1.0",
+  ])("does not match %s", (userAgent) => {
+    expect(isBotUserAgent(userAgent)).toBe(false);
+  });
+
+  it("flags an absent User-Agent but not one the caller never collected", () => {
+    expect(isMissingUserAgent({})).toBe(false);
+    expect(isMissingUserAgent({ userAgent: CHROME_UA })).toBe(false);
+    expect(isMissingUserAgent({ userAgent: " " })).toBe(true);
+    expect(detectServerClient({ clientIp: "8.8.8.8" }).isLegitClient).toBe(true);
+    expect(detectServerClient(contextFromHeaders(new Headers()))).toMatchObject({ isLegitClient: false, suspicionScore: 0.6 });
+  });
+
+  it("softly flags Chrome without Client Hints over HTTPS", () => {
+    const context = { userAgent: CHROME_UA, isHttps: true };
+    expect(isMissingClientHints(context)).toBe(true);
+    expect(detectServerClient(context).suspicionScore).toBeCloseTo(0.3);
+    expect(detectServerClient(context).isLegitClient).toBe(true);
+    expect(isMissingClientHints({ ...context, secChUa: '"Chromium";v="121"' })).toBe(false);
+    expect(isMissingClientHints({ userAgent: CHROME_UA })).toBe(false);
+    expect(isMissingClientHints({ ...context, isHttps: false })).toBe(false);
+    expect(isMissingClientHints({ isHttps: true })).toBe(false);
+    // Measured in Chromium 153 and Opera GX: worker script requests never carry sec-ch-ua.
+    expect(isMissingClientHints({ ...context, secFetchDest: "worker" })).toBe(false);
+    expect(isMissingClientHints({ ...context, secFetchDest: "document" })).toBe(true);
+    expect(isMissingClientHints({ ...context, userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) Version/4.0 Chrome/121.0.0.0 Mobile Safari/537.36" })).toBe(false);
+    expect(isMissingClientHints({ ...context, userAgent: "Mozilla/5.0 Chrome/88.0.0.0 Safari/537.36" })).toBe(false);
+    expect(isMissingClientHints({ ...context, userAgent: "Mozilla/5.0 Firefox/128.0" })).toBe(false);
+  });
+});
+
+describe("contextFromHeaders", () => {
+  const values = {
+    "User-Agent": CHROME_UA,
+    "Accept-Language": "en-US",
+    "Sec-CH-UA": '"Chromium";v="121"',
+    "Sec-CH-UA-Platform": '"Windows"',
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "document",
+    "X-Forwarded-Proto": "https, http",
+  };
+  const expected = {
+    userAgent: CHROME_UA,
+    acceptLanguage: "en-US",
+    secChUa: '"Chromium";v="121"',
+    secChUaPlatform: '"Windows"',
+    secChUaMobile: "?0",
+    secFetchSite: "none",
+    secFetchMode: "navigate",
+    secFetchDest: "document",
+    isHttps: true,
+  };
+
+  it("reads the same context from Fetch headers and plain objects", () => {
+    expect(contextFromHeaders(new Headers(values))).toEqual(expected);
+    expect(contextFromHeaders(values)).toEqual(expected);
+  });
+
+  it("joins repeated headers and ignores ones only infrastructure can vouch for", () => {
+    const context = contextFromHeaders({
+      "accept-language": ["sv", "en"],
+      "x-forwarded-proto": "http",
+      "x-forwarded-for": "1.2.3.4",
+      "x-ja3-hash": "abc",
+    });
+    expect(context.acceptLanguage).toBe("sv, en");
+    expect(context.isHttps).toBe(false);
+    expect(context.clientIp).toBeUndefined();
+    expect(context.tlsFingerprint).toBeUndefined();
+  });
+});
+
+describe("buildRequestContext", () => {
+  it("takes HTTPS from the proxy header first, then the request URL", () => {
+    const build = (url: string, headers = {}) => buildRequestContext(new Request(url, { headers }), {}).isHttps;
+    expect(build("https://example.com/")).toBe(true);
+    expect(build("http://example.com/")).toBe(false);
+    expect(build("http://example.com/", { "x-forwarded-proto": "https" })).toBe(true);
+  });
+
+  it("leaves the client IP unset when the proxy header is absent", () => {
+    const context = buildRequestContext(new Request("http://example.com/"), { trustProxyHeader: "x-real-ip" });
+    expect(context.clientIp).toBeUndefined();
   });
 });

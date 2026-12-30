@@ -1,6 +1,6 @@
 {
   "entry": [
-    "src/{index,browser,server,edge}.ts",
+    "src/{index,browser,server,edge,challenge}.ts",
     "docs/app.js",
     "scripts/{build-og-image,smoke-patchright,smoke-cloakbrowser}.ts",
     "test/types/instant-compatibility.ts"

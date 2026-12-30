@@ -75,6 +75,34 @@ export function isClientHintsMismatch(
   );
 }
 
+/**
+ * The request had no User-Agent. A context without the `userAgent` property
+ * means the caller did not collect it, which says nothing about the client.
+ */
+export function isMissingUserAgent(context: ServerClientContext): boolean {
+  return "userAgent" in context && !context.userAgent?.trim();
+}
+
+/** Chrome sends low-entropy Client Hints by default since version 89. */
+const FIRST_CHROME_WITH_CLIENT_HINTS = 89;
+
+/**
+ * Chromium UA without `sec-ch-ua` on a request known to use HTTPS. Worker
+ * script requests are exempt because real Chromium omits the header there, and
+ * so are WebViews, whose host apps often replace the User-Agent.
+ */
+export function isMissingClientHints(context: ServerClientContext): boolean {
+  const { userAgent, secChUa, secFetchDest, isHttps } = context;
+  if (!isHttps || !userAgent || secChUa?.trim() || /;\s*wv\)/.test(userAgent)) {
+    return false;
+  }
+  if (/^(?:worker|sharedworker|serviceworker)$/.test(secFetchDest ?? "")) {
+    return false;
+  }
+  const major = userAgent.match(/(?:^|\s)Chrome\/(\d+)/)?.[1];
+  return Number(major) >= FIRST_CHROME_WITH_CLIENT_HINTS;
+}
+
 /** HTTP User-Agent disagrees with the value observed by browser JavaScript. */
 export function isClientUserAgentMismatch(
   userAgent: string | undefined,
@@ -273,6 +301,13 @@ export function buildServerSignals(
       "high",
     ),
     createSignal(
+      "missing-user-agent",
+      "Request has no User-Agent header",
+      isMissingUserAgent(context),
+      0.6,
+      "medium",
+    ),
+    createSignal(
       "crawler-identity-spoofed",
       "Trusted edge conclusively rejected the claimed crawler identity",
       context.crawlerVerificationStatus === "spoofed",
@@ -285,6 +320,13 @@ export function buildServerSignals(
       isClientHintsMismatch(context.userAgent, context.secChUa),
       0.65,
       "high",
+    ),
+    createSignal(
+      "missing-client-hints",
+      "Chrome User-Agent without sec-ch-ua over HTTPS",
+      isMissingClientHints(context),
+      0.3,
+      "medium",
     ),
     createSignal(
       "client-user-agent-mismatch",

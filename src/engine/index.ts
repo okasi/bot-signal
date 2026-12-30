@@ -10,9 +10,18 @@ export type {
   Challenge,
   ChallengeFailure,
   ChallengeSolution,
+  ConsumeOnce,
   TokenClaims,
   TokenFailure,
 } from "./challenge.js";
+export { createVisitPass } from "./visitPass.js";
+export type {
+  VisitPass,
+  VisitPassClaims,
+  VisitPassOptions,
+  VisitPassRedemption,
+  VisitPassVerification,
+} from "./visitPass.js";
 export { challengeDifficulty, decide, DEFAULT_POLICIES, resolvePolicy } from "./decide.js";
 export type {
   Decision,

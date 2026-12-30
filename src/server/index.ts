@@ -6,8 +6,12 @@ export {
   isClientPlatformMismatch,
   isClientUserAgentMismatch,
   isMissingBrowserHeaders,
+  isMissingClientHints,
+  isMissingUserAgent,
   isScriptingUserAgent,
 } from "./analysis.js";
+export { contextFromHeaders } from "./headers.js";
+export type { HeadersLike } from "./headers.js";
 export { enrichServerContext } from "./enrich.js";
 export type { EnrichedServerContext } from "./enrich.js";
 export { lookupClientIpGeo } from "./geoip.js";

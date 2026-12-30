@@ -67,6 +67,7 @@ export {
 export {
   aggregateServerSuspicionScore,
   buildServerSignals,
+  contextFromHeaders,
   createIpListChecker,
   detectServerClient,
   detectServerClientAsync,
@@ -87,6 +88,8 @@ export {
   isKnownSuspiciousTlsFingerprint,
   isMissingTlsFingerprint,
   isMissingBrowserHeaders,
+  isMissingClientHints,
+  isMissingUserAgent,
   isScriptingUserAgent,
   isTimezoneMismatch,
   isTlsUserAgentMismatch,
@@ -122,6 +125,7 @@ export type {
 export type {
   CrawlerVerificationStatus,
   EnrichedServerContext,
+  HeadersLike,
   IpGeoResult,
   IpListChecker,
   IpListMatchResult,

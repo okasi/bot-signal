@@ -7,6 +7,15 @@
 const encoder = new TextEncoder();
 const keyCache = new Map<string, Promise<CryptoKey>>();
 
+const MIN_SECRET_LENGTH = 32;
+
+/** Throws on a missing or guessable secret, so a bad deployment fails loudly instead of accepting forgeries. */
+export function assertSecret(value: unknown, name = "secret"): asserts value is string {
+  if (typeof value !== "string" || value.length < MIN_SECRET_LENGTH) {
+    throw new Error(`bot-signal: ${name} must be a secret string of at least ${MIN_SECRET_LENGTH} characters`);
+  }
+}
+
 function subtle(): SubtleCrypto {
   return globalThis.crypto.subtle;
 }

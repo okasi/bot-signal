@@ -115,6 +115,40 @@ describe("actual Playwright Chromium detection in page scripts", () => {
     }
   });
 
+  it("solves the puzzle in a worker and falls back when the CSP blocks it", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      for (const [bundle, blocked] of [["browser.global.js", false], ["challenge.js", false], ["challenge.js", true]] as const) {
+        const page = await browser.newPage();
+        await page.route("**/solver", (route) => route.fulfill({
+          contentType: "text/html",
+          headers: blocked ? { "content-security-policy": "worker-src 'none'" } : {},
+          body: `<!doctype html>${bundle === "browser.global.js" ? '<script src="/dist/browser.global.js"></script>' : ""}
+<script type="module">
+${bundle === "browser.global.js" ? "const { solveChallenge } = BotSignal;" : 'import { solveChallenge } from "/dist/challenge.js";'}
+let answers = 0;
+const NativeWorker = Worker;
+window.Worker = class extends NativeWorker {
+  constructor(url) { super(url); this.addEventListener("message", () => { answers += 1; }); }
+};
+const challenge = { algorithm: "sha256-leading-zero-bits", salt: "browser", difficulty: 14 };
+const main = await solveChallenge(challenge, { worker: false });
+const solved = await solveChallenge(challenge);
+document.documentElement.dataset.result = JSON.stringify({ same: main.nonce === solved.nonce, answers });
+</script>`,
+        }));
+        await page.goto(`${server.baseUrl}/solver`);
+        const root = page.locator("html[data-result]");
+        await root.waitFor({ state: "attached" });
+        expect(JSON.parse((await root.getAttribute("data-result"))!), `${bundle} blocked=${blocked}`)
+          .toEqual({ same: true, answers: blocked ? 0 : 1 });
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("computes the same frontend ID across independent browser histories", async () => {
     const browser = await chromium.launch();
     try {

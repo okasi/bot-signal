@@ -26,6 +26,9 @@
       ],
       "edge": [
         "./dist/edge.d.ts"
+      ],
+      "challenge": [
+        "./dist/challenge.d.ts"
       ]
     }
   },
@@ -91,6 +94,16 @@
       "require": {
         "types": "./dist/edge.d.cts",
         "default": "./dist/edge.cjs"
+      }
+    },
+    "./challenge": {
+      "import": {
+        "types": "./dist/challenge.d.ts",
+        "default": "./dist/challenge.js"
+      },
+      "require": {
+        "types": "./dist/challenge.d.cts",
+        "default": "./dist/challenge.cjs"
       }
     },
     "./package.json": "./package.json"
