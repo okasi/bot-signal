@@ -13,38 +13,33 @@ import {
 } from "./asyncChecks.js";
 import {
   getPropertySafely,
-  hasWebGlContext,
   isCanvasNoiseInjected,
   hasSparseCanvasNoise,
   isCanvasTampered,
-  isChromeDriver,
   isDefaultAutomationViewport,
   isEmptyPlugins,
   isEngineInconsistent,
   isErrorStackAutomation,
-  isGpuPlatformMismatch,
+  isGpuPlatformMismatchFromIdentity,
   isIframeInconsistent,
   isLanguageInconsistent,
-  isLegacyAutomationArtifacts,
   isMediaQueryInconsistent,
   isMissingChromeObject,
   isMissingGreaseBrand,
   isMissingProprietaryCodecs,
   isNativeFunctionTampered,
   isNavigatorIdentityInconsistent,
-  isPlaywright,
   isPluginArrayInconsistent,
   isPluginMimeTypeInconsistent,
-  isPuppeteer,
   isScreenGeometryInconsistent,
-  isSoftwareRenderer,
-  isSeleniumDocumentArtifacts,
+  isSoftwareRendererFromIdentity,
   isSuspiciousHardware,
   isSuspiciousWebDriverDescriptor,
   isSuspiciousWindowDimensions,
   isTimezoneInconsistent,
   isUserAgentDataMismatch,
   isZeroConnectionRtt,
+  scanPageOnce,
 } from "./checks.js";
 import type {
   ExtendedWindow,
@@ -177,6 +172,7 @@ function hasTruthyProperty(target: object, properties: string[]): boolean {
 
 function detectSync(context: ExtendedWindow): BooleanChecks {
   // Inspired by Cloudflare https://scrapeops.io/web-scraping-playbook/how-to-bypass-cloudflare/#low-level-bypass
+  const scan = scanPageOnce(context);
   const isWebDriver = Boolean(
     getPropertySafely(context.navigator, "webdriver"),
   );
@@ -189,19 +185,19 @@ function detectSync(context: ExtendedWindow): BooleanChecks {
       "calledSelenium",
       "callSelenium",
     ]) ||
-    isSeleniumDocumentArtifacts(context);
+    scan.isSeleniumDocument;
   const isDomAutomation = hasTruthyProperty(context, [
     "domAutomation",
     "domAutomationController",
   ]);
-  const isPlaywrightClient = isPlaywright(context);
-  const isPuppeteerClient = isPuppeteer(context);
-  const isChromeDriverClient = isChromeDriver(context);
+  const isPlaywrightClient = scan.isPlaywright;
+  const isPuppeteerClient = scan.isPuppeteer;
+  const isChromeDriverClient = scan.isChromeDriver;
   const hasAutomationArtifacts =
     isPlaywrightClient ||
     isPuppeteerClient ||
     isChromeDriverClient ||
-    isLegacyAutomationArtifacts(context);
+    scan.isLegacyAutomation;
 
   // Custom checks by okasi
   const userAgent = context.navigator.userAgent;
@@ -217,10 +213,10 @@ function detectSync(context: ExtendedWindow): BooleanChecks {
   const isSuspiciousResolution =
     context.screen.width < 136 || context.screen.height < 170; // Apple Watch Series 3 (38mm)
   const isUserAgentValid =
-    context.navigator.userAgent.startsWith("Mozilla/5.0 (") &&
-    getScriptingUserAgentKind(context.navigator.userAgent) === null &&
-    !isBotUserAgent(context.navigator.userAgent);
-  const isWebGLSupported = hasWebGlContext(context);
+    userAgent.startsWith("Mozilla/5.0 (") &&
+    getScriptingUserAgentKind(userAgent) === null &&
+    !isBotUserAgent(userAgent);
+  const isWebGLSupported = scan.hasWebGl;
 
   const isModern =
     (userAgent.includes("Chrome/") &&
@@ -246,7 +242,7 @@ function detectSync(context: ExtendedWindow): BooleanChecks {
     isWebGLSupported,
     isModern,
     isMissingChromeObject: isMissingChromeObject(context),
-    isSoftwareRenderer: isSoftwareRenderer(context),
+    isSoftwareRenderer: isSoftwareRendererFromIdentity(scan.webGlIdentity),
     isSuspiciousWindowDimensions: isSuspiciousWindowDimensions(context),
     isEmptyPlugins: isEmptyPlugins(context),
     isAutomationArtifacts: hasAutomationArtifacts,
@@ -267,7 +263,7 @@ function detectSync(context: ExtendedWindow): BooleanChecks {
     isZeroConnectionRtt: isZeroConnectionRtt(context),
     isCanvasTampered: isCanvasTampered(context),
     isEngineInconsistent: isEngineInconsistent(context),
-    isGpuPlatformMismatch: isGpuPlatformMismatch(context),
+    isGpuPlatformMismatch: isGpuPlatformMismatchFromIdentity(context, scan.webGlIdentity),
     isMediaQueryInconsistent: isMediaQueryInconsistent(context),
     isScreenGeometryInconsistent: isScreenGeometryInconsistent(context),
     isMissingProprietaryCodecs: isMissingProprietaryCodecs(context),

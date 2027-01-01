@@ -6,11 +6,11 @@ import {
 import {
   findTlsFingerprintEntry,
   getUserAgentFamily,
+  isBrowserLikeUaFamily,
   isBrowserLikeUserAgent,
-  isKnownSuspiciousTlsFingerprint,
-  isMissingTlsFingerprint,
-  isTlsUserAgentMismatch,
+  isTlsEntryMismatchForFamily,
 } from "./tls.js";
+import type { TlsFingerprintEntry, UserAgentFamily } from "./tls.js";
 import type {
   ConfidenceLevel,
   ServerClientContext,
@@ -45,19 +45,15 @@ export function isScriptingUserAgent(userAgent: string | undefined): boolean {
   return ["curl", "python", "go", "java"].includes(family);
 }
 
-/**
- * Chromium UA version disagrees with the `sec-ch-ua` brand/version header.
- * @internal
- */
-export function isClientHintsMismatch(
+function isClientHintsMismatchForFamily(
   userAgent: string | undefined,
   secChUa: string | undefined,
+  family: UserAgentFamily,
 ): boolean {
   if (!userAgent || !secChUa) {
     return false;
   }
 
-  const family = getUserAgentFamily(userAgent);
   if (family !== "chrome" && family !== "chrome-headless" && family !== "edge") {
     return false;
   }
@@ -72,6 +68,25 @@ export function isClientHintsMismatch(
     uaMajor &&
       hintMajors.length > 0 &&
       hintMajors.some((hintMajor) => hintMajor !== uaMajor),
+  );
+}
+
+/**
+ * Chromium UA version disagrees with the `sec-ch-ua` brand/version header.
+ * @internal
+ */
+export function isClientHintsMismatch(
+  userAgent: string | undefined,
+  secChUa: string | undefined,
+): boolean {
+  if (!userAgent || !secChUa) {
+    return false;
+  }
+
+  return isClientHintsMismatchForFamily(
+    userAgent,
+    secChUa,
+    getUserAgentFamily(userAgent),
   );
 }
 
@@ -262,20 +277,35 @@ export function isMissingBrowserHeaders(
   );
 }
 
+/** @internal */
+export interface ServerSignalsEvaluation {
+  signals: ServerSignal[];
+  uaFamily: UserAgentFamily;
+  suspiciousTlsEntry: TlsFingerprintEntry | undefined;
+}
+
 /**
- * Evaluates every server-side heuristic and returns the weighted signal list.
+ * Evaluates every server-side heuristic while sharing parsed UA family and
+ * matched TLS fingerprint entry with `detectServerClient`.
  * @internal
  */
-export function buildServerSignals(
+export function buildServerSignalsWithMeta(
   context: ServerClientContext,
   options: ServerDetectorOptions = {},
-): ServerSignal[] {
+): ServerSignalsEvaluation {
   const timezoneToleranceMinutes = options.timezoneToleranceMinutes ?? 60;
   const suspiciousTlsFingerprints = options.suspiciousTlsFingerprints ?? [];
   const suspiciousTlsFingerprintEntries =
     options.suspiciousTlsFingerprintEntries ?? [];
   const requireTlsFingerprint = options.requireTlsFingerprint ?? false;
   const requireBrowserHeaders = options.requireBrowserHeaders ?? false;
+  const uaFamily = getUserAgentFamily(context.userAgent);
+  const isBrowserUa = isBrowserLikeUaFamily(uaFamily);
+  const isScripting =
+    uaFamily === "curl" ||
+    uaFamily === "python" ||
+    uaFamily === "go" ||
+    uaFamily === "java";
   const suspiciousTlsEntry = context.tlsFingerprint
     ? findTlsFingerprintEntry(
         context.tlsFingerprint,
@@ -284,12 +314,17 @@ export function buildServerSignals(
         suspiciousTlsFingerprintEntries,
       )
     : undefined;
+  const tlsUaMismatch = isTlsEntryMismatchForFamily(
+    suspiciousTlsEntry,
+    uaFamily,
+    suspiciousTlsFingerprintEntries,
+  );
 
-  return [
+  const signals: ServerSignal[] = [
     createSignal(
       "scripting-user-agent",
       "User-Agent claims a scripting HTTP client",
-      isScriptingUserAgent(context.userAgent),
+      isScripting,
       0.75,
       "medium",
     ),
@@ -317,7 +352,7 @@ export function buildServerSignals(
     createSignal(
       "client-hints-mismatch",
       "User-Agent version conflicts with sec-ch-ua",
-      isClientHintsMismatch(context.userAgent, context.secChUa),
+      isClientHintsMismatchForFamily(context.userAgent, context.secChUa, uaFamily),
       0.65,
       "high",
     ),
@@ -390,36 +425,21 @@ export function buildServerSignals(
       suspiciousTlsEntry
         ? `TLS fingerprint matches ${suspiciousTlsEntry.label}`
         : "TLS fingerprint matches a known automation/scripting client",
-      isKnownSuspiciousTlsFingerprint(
-        context.tlsFingerprint,
-        suspiciousTlsFingerprints,
-        context.tlsFingerprintType,
-        suspiciousTlsFingerprintEntries,
-      ),
+      suspiciousTlsEntry !== undefined,
       0.55,
       suspiciousTlsEntry?.confidence ?? "high",
     ),
     createSignal(
       "tls-user-agent-mismatch",
       "TLS fingerprint is inconsistent with the declared user agent",
-      isTlsUserAgentMismatch(
-        context.tlsFingerprint,
-        context.userAgent,
-        suspiciousTlsFingerprints,
-        context.tlsFingerprintType,
-        suspiciousTlsFingerprintEntries,
-      ),
+      tlsUaMismatch,
       0.5,
       suspiciousTlsEntry?.confidence ?? "high",
     ),
     createSignal(
       "missing-tls-fingerprint",
       "Browser-like user agent without a TLS fingerprint",
-      isMissingTlsFingerprint(
-        context.tlsFingerprint,
-        context.userAgent,
-        requireTlsFingerprint,
-      ),
+      requireTlsFingerprint && isBrowserUa && !context.tlsFingerprint,
       0.25,
       "medium",
     ),
@@ -452,4 +472,17 @@ export function buildServerSignals(
       "low",
     ),
   ];
+
+  return { signals, uaFamily, suspiciousTlsEntry };
+}
+
+/**
+ * Evaluates every server-side heuristic and returns the weighted signal list.
+ * @internal
+ */
+export function buildServerSignals(
+  context: ServerClientContext,
+  options: ServerDetectorOptions = {},
+): ServerSignal[] {
+  return buildServerSignalsWithMeta(context, options).signals;
 }

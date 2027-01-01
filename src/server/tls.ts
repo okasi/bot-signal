@@ -39,13 +39,13 @@ export function isValidJa3Hash(value: string): boolean {
   return JA3_HASH_PATTERN.test(value.trim().toLowerCase());
 }
 
-const BROWSER_UA_FAMILIES: UserAgentFamily[] = [
+const BROWSER_UA_FAMILY_SET = new Set<UserAgentFamily>([
   "chrome",
   "chrome-headless",
   "edge",
   "firefox",
   "safari",
-];
+]);
 
 const UA_FAMILY_COMPATIBILITY: Record<UserAgentFamily, UserAgentFamily[]> = {
   chrome: ["chrome", "chrome-headless", "edge"],
@@ -102,8 +102,49 @@ export function getUserAgentFamily(userAgent: string | undefined): UserAgentFami
 
 /** Whether the User-Agent claims to be a real browser (Chrome/Edge/Firefox/Safari). */
 export function isBrowserLikeUserAgent(userAgent: string | undefined): boolean {
-  const family = getUserAgentFamily(userAgent);
-  return BROWSER_UA_FAMILIES.includes(family);
+  return BROWSER_UA_FAMILY_SET.has(getUserAgentFamily(userAgent));
+}
+
+/** @internal */
+export function isBrowserLikeUaFamily(family: UserAgentFamily): boolean {
+  return BROWSER_UA_FAMILY_SET.has(family);
+}
+
+/** @internal */
+export function isTlsEntryMismatchForFamily(
+  entry: TlsFingerprintEntry | undefined,
+  uaFamily: UserAgentFamily,
+  extraEntries: TlsFingerprintEntry[] = [],
+): boolean {
+  if (!entry || uaFamily === "unknown") {
+    return false;
+  }
+  if (
+    entry.id === "custom" &&
+    !KNOWN_SUSPICIOUS_TLS_FINGERPRINTS.includes(entry) &&
+    !extraEntries.includes(entry)
+  ) {
+    return false;
+  }
+
+  const compatibleFamilies = UA_FAMILY_COMPATIBILITY[uaFamily];
+  return !entry.families.some((family) => compatibleFamilies.includes(family));
+}
+
+function matchesTlsEntry(
+  entry: TlsFingerprintEntry,
+  normalized: string,
+  fingerprintType: "ja3" | "ja4",
+): boolean {
+  if ((entry.fingerprintType ?? "ja3") !== fingerprintType) {
+    return false;
+  }
+  const normalizedHash = entry.hash ? normalizeTlsFingerprint(entry.hash) : "";
+  if (normalizedHash && normalized === normalizedHash) {
+    return true;
+  }
+  const normalizedPrefix = entry.prefix ? normalizeTlsFingerprint(entry.prefix) : "";
+  return Boolean(normalizedPrefix && normalized.startsWith(normalizedPrefix));
 }
 
 /** Finds the curated (or caller-supplied) entry matching a TLS fingerprint. */
@@ -115,30 +156,22 @@ export function findTlsFingerprintEntry(
 ): TlsFingerprintEntry | undefined {
   const normalized = normalizeTlsFingerprint(fingerprint);
 
-  for (const entry of [
-    ...KNOWN_SUSPICIOUS_TLS_FINGERPRINTS,
-    ...extraEntries,
-  ]) {
-    if ((entry.fingerprintType ?? "ja3") !== fingerprintType) {
-      continue;
-    }
-    const normalizedHash = entry.hash
-      ? normalizeTlsFingerprint(entry.hash)
-      : undefined;
-    if (normalizedHash && normalized === normalizedHash) {
-      return entry;
-    }
-
-    const normalizedPrefix = entry.prefix
-      ? normalizeTlsFingerprint(entry.prefix)
-      : undefined;
-    if (normalizedPrefix && normalized.startsWith(normalizedPrefix)) {
+  for (let i = 0; i < KNOWN_SUSPICIOUS_TLS_FINGERPRINTS.length; i += 1) {
+    const entry = KNOWN_SUSPICIOUS_TLS_FINGERPRINTS[i];
+    if (matchesTlsEntry(entry, normalized, fingerprintType)) {
       return entry;
     }
   }
 
-  for (const extra of extraFingerprints) {
-    const normalizedExtra = normalizeTlsFingerprint(extra);
+  for (let i = 0; i < extraEntries.length; i += 1) {
+    const entry = extraEntries[i];
+    if (matchesTlsEntry(entry, normalized, fingerprintType)) {
+      return entry;
+    }
+  }
+
+  for (let i = 0; i < extraFingerprints.length; i += 1) {
+    const normalizedExtra = normalizeTlsFingerprint(extraFingerprints[i]);
     if (!normalizedExtra) {
       continue;
     }
@@ -196,29 +229,16 @@ export function isTlsUserAgentMismatch(
     return false;
   }
 
-  const entry = findTlsFingerprintEntry(
-    fingerprint,
-    extraFingerprints,
-    fingerprintType,
+  return isTlsEntryMismatchForFamily(
+    findTlsFingerprintEntry(
+      fingerprint,
+      extraFingerprints,
+      fingerprintType,
+      extraEntries,
+    ),
+    getUserAgentFamily(userAgent),
     extraEntries,
   );
-  if (!entry) {
-    return false;
-  }
-  if (
-    entry.id === "custom" &&
-    ![...KNOWN_SUSPICIOUS_TLS_FINGERPRINTS, ...extraEntries].includes(entry)
-  ) {
-    return false;
-  }
-
-  const uaFamily = getUserAgentFamily(userAgent);
-  if (uaFamily === "unknown") {
-    return false;
-  }
-
-  const compatibleFamilies = UA_FAMILY_COMPATIBILITY[uaFamily];
-  return !entry.families.some((family) => compatibleFamilies.includes(family));
 }
 
 /** Browser-like UA arriving without a TLS fingerprint (only when `requireTlsFingerprint`). */

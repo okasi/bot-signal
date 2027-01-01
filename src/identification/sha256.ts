@@ -1,6 +1,7 @@
 export interface Sha256 {
   sha256Words(message: string): Uint32Array;
   leadingZeroBits(words: Uint32Array): number;
+  leadingZeroBitsOf(message: string): number;
 }
 
 /**
@@ -20,30 +21,73 @@ export function createSha256(): Sha256 {
   ]);
 
   const W = new Uint32Array(64);
+  const hash = new Uint32Array(8);
+  const scratch = new Uint8Array(128);
+  const encoder = new TextEncoder();
 
-  /**
-   * Synchronous SHA-256 of a UTF-8 string, returning the 8 big-endian 32-bit
-   * words of the digest. Used for proof-of-work, where WebCrypto's per-call
-   * promise overhead is far slower than hashing in place.
-   */
-  function sha256Words(message: string): Uint32Array {
-    const bytes = new TextEncoder().encode(message);
-    const bitLength = bytes.length * 8;
-    const paddedLength = (((bytes.length + 9 + 63) >> 6) << 6);
-    const data = new Uint8Array(paddedLength);
-    data.set(bytes);
-    data[bytes.length] = 0x80;
-    const view = new DataView(data.buffer);
-    view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x1_0000_0000));
-    view.setUint32(paddedLength - 4, bitLength >>> 0);
+  /** Writes padded SHA-256 input into a reusable buffer for short ASCII strings. */
+  function computeHash(message: string): void {
+    const length = message.length;
+    let paddedLength: number;
+    let byteLength: number;
+    let data: Uint8Array;
 
-    const hash = new Uint32Array([
-      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-    ]);
+    if (length <= 119) {
+      let ascii = true;
+      for (let i = 0; i < length; i += 1) {
+        const code = message.charCodeAt(i);
+        if (code >= 0x80) {
+          ascii = false;
+          break;
+        }
+        scratch[i] = code;
+      }
+      if (ascii) {
+        byteLength = length;
+        paddedLength = byteLength < 56 ? 64 : 128;
+        data = scratch;
+        data.fill(0, byteLength, paddedLength);
+      } else {
+        const bytes = encoder.encode(message);
+        byteLength = bytes.length;
+        paddedLength = ((byteLength + 9 + 63) >> 6) << 6;
+        data = new Uint8Array(paddedLength);
+        data.set(bytes);
+      }
+    } else {
+      const bytes = encoder.encode(message);
+      byteLength = bytes.length;
+      paddedLength = ((byteLength + 9 + 63) >> 6) << 6;
+      data = new Uint8Array(paddedLength);
+      data.set(bytes);
+    }
+
+    data[byteLength] = 0x80;
+    const bitLengthLow = (byteLength * 8) >>> 0;
+    const bitLengthHigh = Math.floor((byteLength * 8) / 0x1_0000_0000);
+    const lenOff = paddedLength - 8;
+    data[lenOff] = (bitLengthHigh >>> 24) & 0xff;
+    data[lenOff + 1] = (bitLengthHigh >>> 16) & 0xff;
+    data[lenOff + 2] = (bitLengthHigh >>> 8) & 0xff;
+    data[lenOff + 3] = bitLengthHigh & 0xff;
+    data[lenOff + 4] = (bitLengthLow >>> 24) & 0xff;
+    data[lenOff + 5] = (bitLengthLow >>> 16) & 0xff;
+    data[lenOff + 6] = (bitLengthLow >>> 8) & 0xff;
+    data[lenOff + 7] = bitLengthLow & 0xff;
+
+    let h0 = 0x6a09e667;
+    let h1 = 0xbb67ae85;
+    let h2 = 0x3c6ef372;
+    let h3 = 0xa54ff53a;
+    let h4 = 0x510e527f;
+    let h5 = 0x9b05688c;
+    let h6 = 0x1f83d9ab;
+    let h7 = 0x5be0cd19;
 
     for (let offset = 0; offset < paddedLength; offset += 64) {
       for (let i = 0; i < 16; i += 1) {
-        W[i] = view.getUint32(offset + i * 4);
+        const j = offset + i * 4;
+        W[i] = (data[j]! << 24) | (data[j + 1]! << 16) | (data[j + 2]! << 8) | data[j + 3]!;
       }
       for (let i = 16; i < 64; i += 1) {
         const w15 = W[i - 15]!;
@@ -53,8 +97,8 @@ export function createSha256(): Sha256 {
         W[i] = (W[i - 16]! + s0 + W[i - 7]! + s1) | 0;
       }
 
-      let a = hash[0]!, b = hash[1]!, c = hash[2]!, d = hash[3]!;
-      let e = hash[4]!, f = hash[5]!, g = hash[6]!, h = hash[7]!;
+      let a = h0, b = h1, c = h2, d = h3;
+      let e = h4, f = h5, g = h6, h = h7;
       for (let i = 0; i < 64; i += 1) {
         const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
         const ch = (e & f) ^ (~e & g);
@@ -65,19 +109,31 @@ export function createSha256(): Sha256 {
         h = g; g = f; f = e; e = (d + t1) | 0;
         d = c; c = b; b = a; a = (t1 + t2) | 0;
       }
-      hash[0] = (hash[0]! + a) | 0; hash[1] = (hash[1]! + b) | 0;
-      hash[2] = (hash[2]! + c) | 0; hash[3] = (hash[3]! + d) | 0;
-      hash[4] = (hash[4]! + e) | 0; hash[5] = (hash[5]! + f) | 0;
-      hash[6] = (hash[6]! + g) | 0; hash[7] = (hash[7]! + h) | 0;
+      h0 = (h0 + a) | 0; h1 = (h1 + b) | 0;
+      h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
+      h4 = (h4 + e) | 0; h5 = (h5 + f) | 0;
+      h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
     }
 
-    return hash;
+    hash[0] = h0; hash[1] = h1; hash[2] = h2; hash[3] = h3;
+    hash[4] = h4; hash[5] = h5; hash[6] = h6; hash[7] = h7;
+  }
+
+  /**
+   * Synchronous SHA-256 of a UTF-8 string, returning the 8 big-endian 32-bit
+   * words of the digest. Used for proof-of-work, where WebCrypto's per-call
+   * promise overhead is far slower than hashing in place.
+   */
+  function sha256Words(message: string): Uint32Array {
+    computeHash(message);
+    return new Uint32Array(hash);
   }
 
   /** Number of leading zero bits in a digest. */
   function leadingZeroBits(words: Uint32Array): number {
     let bits = 0;
-    for (const word of words) {
+    for (let i = 0; i < words.length; i += 1) {
+      const word = words[i]!;
       if (word === 0) {
         bits += 32;
         continue;
@@ -87,7 +143,13 @@ export function createSha256(): Sha256 {
     return bits;
   }
 
-  return { sha256Words, leadingZeroBits };
+  /** Zero-allocation leading-zero-bit count for proof-of-work loops. */
+  function leadingZeroBitsOf(message: string): number {
+    computeHash(message);
+    return leadingZeroBits(hash);
+  }
+
+  return { sha256Words, leadingZeroBits, leadingZeroBitsOf };
 }
 
 const hasher = /* @__PURE__ */ createSha256();
@@ -100,6 +162,11 @@ export function sha256Words(message: string): Uint32Array {
 /** Number of leading zero bits in a digest. */
 export function leadingZeroBits(words: Uint32Array): number {
   return hasher.leadingZeroBits(words);
+}
+
+/** Zero-allocation leading-zero-bit count for `sha256(message)`. */
+export function sha256LeadingZeroBits(message: string): number {
+  return hasher.leadingZeroBitsOf(message);
 }
 
 export function sha256Hex(message: string): string {

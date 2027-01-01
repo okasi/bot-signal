@@ -151,22 +151,33 @@ async function findMatch(
     }
   }
 
-  const ranked = (await store.findCandidates(buildIndexKeys(digests)))
-    .map((record) => ({ record, similarity: compareDigests(record.digests, digests) }))
-    .filter(({ similarity }) => similarity.comparableWeight >= MIN_COMPARABLE_WEIGHT)
-    .sort((a, b) => b.similarity.score - a.similarity.score);
+  const candidates = await store.findCandidates(buildIndexKeys(digests));
+  let best: { record: VisitorRecord; score: number } | undefined;
+  let runnerUpScore = -Infinity;
 
-  const best = ranked[0];
-  if (!best || best.similarity.score < matchThreshold) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const record = candidates[i];
+    const similarity = compareDigests(record.digests, digests);
+    if (similarity.comparableWeight < MIN_COMPARABLE_WEIGHT) {
+      continue;
+    }
+    if (!best || similarity.score > best.score) {
+      if (best) runnerUpScore = best.score;
+      best = { record, score: similarity.score };
+    } else if (similarity.score > runnerUpScore) {
+      runnerUpScore = similarity.score;
+    }
+  }
+
+  if (!best || best.score < matchThreshold) {
     return { record: undefined, matchedBy: "new", confidence: 0.9 };
   }
 
   // Identical hardware fleets (same laptop model, same image) look alike: say so.
-  const runnerUp = ranked[1];
   const ambiguous =
-    runnerUp !== undefined &&
-    best.similarity.score - runnerUp.similarity.score <= AMBIGUITY_MARGIN;
-  const confidence = Math.min(0.98, best.similarity.score) * (ambiguous ? 0.8 : 1);
+    runnerUpScore > -Infinity &&
+    best.score - runnerUpScore <= AMBIGUITY_MARGIN;
+  const confidence = Math.min(0.98, best.score) * (ambiguous ? 0.8 : 1);
 
   return {
     record: best.record,
@@ -175,19 +186,37 @@ async function findMatch(
   };
 }
 
-function countWindows(
-  events: Array<{ timestamp: number; value: string | null }>,
+function countDistinctVisitorWindows(
+  events: Array<{ timestamp: number; visitorId: string }>,
   now: number,
-  distinct: boolean,
+  currentTimestamp: number,
+  currentVisitorId: string,
 ): VelocityWindow {
-  const result = {} as VelocityWindow;
-  for (const [name, span] of WINDOWS) {
-    const inWindow = events.filter((event) => event.timestamp >= now - span);
-    result[name] = distinct
-      ? new Set(inWindow.map((event) => event.value).filter((value) => value !== null)).size
-      : inWindow.length;
+  const cutoff5m = now - WINDOWS[0][1];
+  const cutoff1h = now - WINDOWS[1][1];
+  const cutoff24h = now - WINDOWS[2][1];
+  const seen5m = new Set<string>();
+  const seen1h = new Set<string>();
+  const seen24h = new Set<string>();
+
+  const record = (t: number, visitorId: string) => {
+    if (t < cutoff24h) return;
+    seen24h.add(visitorId);
+    if (t >= cutoff1h) {
+      seen1h.add(visitorId);
+      if (t >= cutoff5m) {
+        seen5m.add(visitorId);
+      }
+    }
+  };
+
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i];
+    record(event.timestamp, event.visitorId);
   }
-  return result;
+  record(currentTimestamp, currentVisitorId);
+
+  return { "5m": seen5m.size, "1h": seen1h.size, "24h": seen24h.size };
 }
 
 async function computeVelocity(
@@ -198,30 +227,69 @@ async function computeVelocity(
   now: number,
 ): Promise<VelocitySignals> {
   const since = now - WINDOWS[WINDOWS.length - 1]![1];
-  const visitorEvents: Array<{
-    timestamp: number;
-    ip: string | null;
-    country: string | null;
-    linkedId: string | null;
-  }> = [...(await store.queryEvents({ visitorId, since })), { ...current, ip }];
-  const ipEvents: Array<{ timestamp: number; visitorId: string }> =
-    ip === null
-      ? []
-      : [...(await store.queryEvents({ ip, since })), { timestamp: current.timestamp, visitorId }];
+  const [storedVisitorEvents, storedIpEvents] = await Promise.all([
+    store.queryEvents({ visitorId, since }),
+    ip === null ? Promise.resolve([]) : store.queryEvents({ ip, since }),
+  ]);
 
-  const byVisitor = (pick: (event: (typeof visitorEvents)[number]) => string | null) =>
-    visitorEvents.map((event) => ({ timestamp: event.timestamp, value: pick(event) }));
+  const cutoff5m = now - WINDOWS[0][1];
+  const cutoff1h = now - WINDOWS[1][1];
+  const cutoff24h = now - WINDOWS[2][1];
+  let count5m = 0;
+  let count1h = 0;
+  let count24h = 0;
+  const ips5m = new Set<string>();
+  const ips1h = new Set<string>();
+  const ips24h = new Set<string>();
+  const countries5m = new Set<string>();
+  const countries1h = new Set<string>();
+  const countries24h = new Set<string>();
+  const links5m = new Set<string>();
+  const links1h = new Set<string>();
+  const links24h = new Set<string>();
+
+  const recordVisitorEvent = (
+    t: number,
+    eventIp: string | null,
+    country: string | null,
+    linkedId: string | null,
+  ) => {
+    if (t < cutoff24h) return;
+    count24h += 1;
+    if (eventIp !== null) ips24h.add(eventIp);
+    if (country !== null) countries24h.add(country);
+    if (linkedId !== null) links24h.add(linkedId);
+    if (t >= cutoff1h) {
+      count1h += 1;
+      if (eventIp !== null) ips1h.add(eventIp);
+      if (country !== null) countries1h.add(country);
+      if (linkedId !== null) links1h.add(linkedId);
+      if (t >= cutoff5m) {
+        count5m += 1;
+        if (eventIp !== null) ips5m.add(eventIp);
+        if (country !== null) countries5m.add(country);
+        if (linkedId !== null) links5m.add(linkedId);
+      }
+    }
+  };
+
+  for (let i = 0; i < storedVisitorEvents.length; i += 1) {
+    const e = storedVisitorEvents[i];
+    recordVisitorEvent(e.timestamp, e.ip, e.country, e.linkedId);
+  }
+  recordVisitorEvent(current.timestamp, ip, current.country, current.linkedId);
+
+  const ipDistinctVisitors =
+    ip === null
+      ? { "5m": 0, "1h": 0, "24h": 0 }
+      : countDistinctVisitorWindows(storedIpEvents, now, current.timestamp, visitorId);
 
   return {
-    events: countWindows(byVisitor(() => null), now, false),
-    distinctIp: countWindows(byVisitor((event) => event.ip), now, true),
-    distinctCountry: countWindows(byVisitor((event) => event.country), now, true),
-    distinctLinkedId: countWindows(byVisitor((event) => event.linkedId), now, true),
-    ipDistinctVisitors: countWindows(
-      ipEvents.map((event) => ({ timestamp: event.timestamp, value: event.visitorId })),
-      now,
-      true,
-    ),
+    events: { "5m": count5m, "1h": count1h, "24h": count24h },
+    distinctIp: { "5m": ips5m.size, "1h": ips1h.size, "24h": ips24h.size },
+    distinctCountry: { "5m": countries5m.size, "1h": countries1h.size, "24h": countries24h.size },
+    distinctLinkedId: { "5m": links5m.size, "1h": links1h.size, "24h": links24h.size },
+    ipDistinctVisitors,
   };
 }
 

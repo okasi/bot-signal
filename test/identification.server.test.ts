@@ -615,4 +615,28 @@ describe("cross-browser device grouping", () => {
     expect(c.event.deviceConfidence).toBe(0);
     expect([a.event.deviceId, b.event.deviceId]).not.toContain(c.event.deviceId);
   });
+
+  it("ranks a higher-scoring candidate found after a weaker one and ignores events older than 24h", async () => {
+    const now = 2_000_000_000;
+    const baseStore = new MemoryVisitorStore({ now: () => now });
+    const intel = createDeviceIntelligence({ salt: SALT, serverDetection, store: baseStore, now: () => now });
+    const first = await visit(intel, { ...chrome, screen: "1x1", intl: "a", touch: "0|0" });
+    const second = await visit(intel, { ...chrome, screen: "2x2", intl: "b", touch: "1|1", browser: "firefox/mac" });
+    const baseRec = (await baseStore.getVisitor(first.event.visitorId))!;
+    const betterRec = (await baseStore.getVisitor(second.event.visitorId))!;
+    const customStore: typeof baseStore = Object.assign(Object.create(baseStore), {
+      findCandidates: async () => [baseRec, betterRec],
+      queryEvents: async (q: { visitorId?: string; ip?: string }) => {
+        if (q.visitorId) {
+          return [{ ...first.event, timestamp: now - 25 * 60 * 60_000 }];
+        }
+        return [{ ...first.event, timestamp: now - 25 * 60 * 60_000 }];
+      },
+    });
+    const rankedIntel = createDeviceIntelligence({ salt: SALT, serverDetection, store: customStore, now: () => now });
+    const matched = await visit(rankedIntel, { ...chrome, screen: "2x2", intl: "b", touch: "1|1", browser: "firefox/mac" });
+    expect(matched.event.visitorId).toBe(second.event.visitorId);
+    expect(matched.event.smartSignals.velocity.events["24h"]).toBe(1);
+    expect(matched.event.smartSignals.velocity.ipDistinctVisitors["24h"]).toBe(1);
+  });
 });

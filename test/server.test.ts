@@ -1544,3 +1544,67 @@ describe("buildRequestContext", () => {
     expect(context.clientIp).toBeUndefined();
   });
 });
+
+describe("IP parser, list loader, and cache edge cases", () => {
+  it("rejects malformed IPv6 edge cases and handles zone-only input", () => {
+    expect(parseIp("%eth0")).toBeNull();
+    expect(parseIp("12345::1")).toBeNull();
+    expect(parseIp("2001:db8::g")).toBeNull();
+    expect(parseIp("1a!::1")).toBeNull();
+    expect(parseIp("2001:db8::1:")).toBeNull();
+    expect(parseIp("2001:db8:1:2:3:4:5:6:7")).toBeNull();
+    expect(parseIp("::ffff:999.0.0.1")).toBeNull();
+    expect(parseIp("64:ff9b::192.0.2.1")?.kind).toBe("ipv6");
+    expect(parseIp("1:2:3:4:5:6:192.0.2.1")?.kind).toBe("ipv6");
+    expect(parseIp(":192.0.2.1")).toBeNull();
+  });
+
+  it("handles IPv6 abuse entries, short CSV rows, and invalid CIDR prefixes", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-ip-edge-"));
+    try {
+      fs.writeFileSync(
+        path.join(dir, "abuse_ip_db_30d_ips.csv"),
+        "2001:db8::9 # test v6\nnot-an-ip\n",
+      );
+      fs.writeFileSync(
+        path.join(dir, "datacenter_asn_ranges.csv"),
+        "single-col\nbad,198.51.100.1,X\n198.51.100.0,2001:db8::1,X\n198.51.100.0,198.51.100.255\n2001:db8:2::1,2001:db8:2::2,V6Hi\n2001:db8:0:0:2::1,2001:db8:0:0:2::2,W2Hi\n2001:db8:0:0:1::1,2001:db8:0:0:1::2,W2Lo\n2001:db8::1,2001:db8::2,V6\n2001:db8::1,2001:db8::1,V6Dup\n",
+      );
+      fs.writeFileSync(
+        path.join(dir, "icloud_private_relay_ip_ranges.csv"),
+        "192.0.2.0/\n192.0.2.0/33,US\nnot-an-ip/24,US\n::/129,US\n2001:db8::/ 128 ,SE,extra\n2001:db8:1::/64,US\n203.0.113.0/24\n",
+      );
+      const checker = createIpListChecker(dir);
+      expect(checker.check("2001:db8::9").isAbuseListedIp).toBe(true);
+      expect(checker.check("2001:db8::a").isAbuseListedIp).toBe(false);
+      expect(checker.check("198.51.100.10")).toMatchObject({
+        isDatacenterIp: true,
+        datacenterProvider: "unknown",
+      });
+      expect(checker.check("2001:db8::").isIcloudPrivateRelay).toBe(true);
+      expect(checker.check("203.0.113.5").isIcloudPrivateRelay).toBe(true);
+      expect(checker.check("203.0.113.5").icloudRelayCountry).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("evicts bounded timezone and locale caches cleanly", () => {
+    for (let i = 0; i < 1030; i += 1) {
+      getTimezoneOffsetMinutes(`Etc/FakeZone_${i}`);
+      isAcceptLanguageGeoMismatch(`en-Latn-US-x-t${i}`, "US");
+    }
+    expect(getTimezoneOffsetMinutes("UTC")).toBe(0);
+    expect(isAcceptLanguageGeoMismatch("en-US", "US")).toBe(false);
+  });
+
+  it("flags missing browser headers and TLS fingerprint through detectServerClient", () => {
+    const result = detectServerClient(
+      { userAgent: CHROME_UA, isHttps: true },
+      { requireBrowserHeaders: true, requireTlsFingerprint: true },
+    );
+    const ids = result.signals.filter((s) => s.triggered).map((s) => s.id);
+    expect(ids).toContain("missing-browser-headers");
+    expect(ids).toContain("missing-tls-fingerprint");
+  });
+});

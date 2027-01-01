@@ -1,35 +1,81 @@
 const MINUTES_PER_HOUR = 60;
+const MAX_LOCALE_CACHE_SIZE = 1024;
+const GMT_OFFSET_PATTERN = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/;
+const ALPHA2_REGION_PATTERN = /^[a-z]{2}$/;
+const SIMPLE_REGION_TAG_PATTERN = /^[a-z]{2,3}-([a-z]{2})$/;
+const SIMPLE_LANG_ONLY_PATTERN = /^[a-z]{2,3}$/;
+
+const REAL_DATE_TIME_FORMAT = Intl.DateTimeFormat;
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
+const offsetByMinute = new Map<string, { minute: number; offset: number | null }>();
+const regionCache = new Map<string, string | undefined>();
+
+function getOffsetFormatter(timeZone: string, useCache: boolean): Intl.DateTimeFormat {
+  if (!useCache) {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    });
+  }
+  let formatter = offsetFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new REAL_DATE_TIME_FORMAT("en-US", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    });
+    offsetFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
 
 /** Current UTC offset in minutes for an IANA timezone, or `null` when unknown. */
 export function getTimezoneOffsetMinutes(
   timeZone: string,
-  at: Date = new Date(),
+  at?: Date,
 ): number | null {
-  try {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      timeZoneName: "shortOffset",
-    });
-    const parts = formatter.formatToParts(at);
-    const offsetPart = parts.find((part) => part.type === "timeZoneName")?.value;
-
-    if (!offsetPart) {
-      return null;
+  const useCache = Intl.DateTimeFormat === REAL_DATE_TIME_FORMAT;
+  const nowMs = at ? at.getTime() : Date.now();
+  const minute = Math.floor(nowMs / 60_000);
+  if (useCache) {
+    const cached = offsetByMinute.get(timeZone);
+    if (cached && cached.minute === minute) {
+      return cached.offset;
     }
-
-    const match = offsetPart.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
-    if (!match) {
-      return offsetPart === "GMT" ? 0 : null;
-    }
-
-    const sign = match[1] === "-" ? -1 : 1;
-    const hours = Number(match[2]);
-    const minutes = Number(match[3] ?? "0");
-
-    return sign * (hours * MINUTES_PER_HOUR + minutes);
-  } catch {
-    return null;
   }
+
+  let offset: number | null = null;
+  try {
+    const parts = getOffsetFormatter(timeZone, useCache).formatToParts(at ?? new Date(nowMs));
+    let offsetPart: string | undefined;
+    for (let i = 0; i < parts.length; i += 1) {
+      if (parts[i].type === "timeZoneName") {
+        offsetPart = parts[i].value;
+        break;
+      }
+    }
+
+    if (offsetPart) {
+      const match = offsetPart.match(GMT_OFFSET_PATTERN);
+      if (match) {
+        const sign = match[1] === "-" ? -1 : 1;
+        const hours = Number(match[2]);
+        const minutes = Number(match[3] ?? "0");
+        offset = sign * (hours * MINUTES_PER_HOUR + minutes);
+      } else if (offsetPart === "GMT") {
+        offset = 0;
+      }
+    }
+  } catch {
+    offset = null;
+  }
+
+  if (useCache) {
+    if (offsetByMinute.size >= MAX_LOCALE_CACHE_SIZE) {
+      offsetByMinute.clear();
+    }
+    offsetByMinute.set(timeZone, { minute, offset });
+  }
+  return offset;
 }
 
 /**
@@ -64,41 +110,43 @@ const ACCEPT_LANGUAGE_Q_VALUE = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 
 /** Quality (`q`) parameter from an Accept-Language item; invalid q-values mean not usable. */
 function getAcceptLanguageQuality(parameters: string[]): number {
-  const qualityParameter = parameters
-    .map((parameter) => parameter.trim())
-    .find((parameter) => parameter.toLowerCase().startsWith("q="));
-
-  if (!qualityParameter) {
-    return 1;
+  for (let i = 1; i < parameters.length; i += 1) {
+    const trimmed = parameters[i].trim();
+    if (trimmed.length >= 2 && (trimmed[0] === "q" || trimmed[0] === "Q") && trimmed[1] === "=") {
+      const qualityText = trimmed.slice(2).trim();
+      return ACCEPT_LANGUAGE_Q_VALUE.test(qualityText) ? Number(qualityText) : 0;
+    }
   }
 
-  const qualityText = qualityParameter.slice(2).trim();
-
-  return ACCEPT_LANGUAGE_Q_VALUE.test(qualityText) ? Number(qualityText) : 0;
-}
-
-function parseAcceptLanguageTags(acceptLanguage: string): string[] {
-  return acceptLanguage
-    .split(",")
-    .map((part) => {
-      const [rawTag, ...parameters] = part.trim().split(";");
-      const tag = rawTag.trim().toLowerCase().replace(/_/g, "-");
-      const quality = getAcceptLanguageQuality(parameters);
-
-      return tag.length > 0 && quality > 0 ? tag : undefined;
-    })
-    .filter((tag): tag is string => tag !== undefined);
+  return 1;
 }
 
 /** Alpha-2 country region from a BCP 47 tag; numeric macroregions are not country claims. */
 function getRegionSubtag(languageTag: string): string | undefined {
-  try {
-    const region = new Intl.Locale(languageTag).region?.toLowerCase();
-
-    return region && /^[a-z]{2}$/.test(region) ? region : undefined;
-  } catch {
+  const simpleMatch = SIMPLE_REGION_TAG_PATTERN.exec(languageTag);
+  if (simpleMatch) {
+    return simpleMatch[1];
+  }
+  if (SIMPLE_LANG_ONLY_PATTERN.test(languageTag)) {
     return undefined;
   }
+  if (regionCache.has(languageTag)) {
+    return regionCache.get(languageTag);
+  }
+
+  let resolved: string | undefined;
+  try {
+    const region = new Intl.Locale(languageTag).region?.toLowerCase();
+    resolved = region && ALPHA2_REGION_PATTERN.test(region) ? region : undefined;
+  } catch {
+    resolved = undefined;
+  }
+
+  if (regionCache.size >= MAX_LOCALE_CACHE_SIZE) {
+    regionCache.clear();
+  }
+  regionCache.set(languageTag, resolved);
+  return resolved;
 }
 
 /**
@@ -114,23 +162,30 @@ export function isAcceptLanguageGeoMismatch(
   }
 
   const country = ipCountry.toLowerCase();
-  const tags = parseAcceptLanguageTags(acceptLanguage);
+  const items = acceptLanguage.split(",");
+  let hasRegion = false;
 
-  if (tags.includes("*")) {
-    return false;
+  for (let i = 0; i < items.length; i += 1) {
+    const parts = items[i].trim().split(";");
+    const tag = parts[0].trim().toLowerCase().replace(/_/g, "-");
+    if (tag.length === 0 || getAcceptLanguageQuality(parts) <= 0) {
+      continue;
+    }
+    if (tag === "*") {
+      return false;
+    }
+    const region = getRegionSubtag(tag);
+    if (region !== undefined) {
+      hasRegion = true;
+      if (region === country) {
+        return false;
+      }
+    }
   }
-
-  const regions = tags
-    .map(getRegionSubtag)
-    .filter((region): region is string => region !== undefined);
 
   // Region-less tags like plain `en` carry no location claim — not enough
   // information to call a mismatch.
-  if (regions.length === 0) {
-    return false;
-  }
-
-  return !regions.includes(country);
+  return hasRegion;
 }
 
 /** Datacenter/hosting IP presenting a residential browser User-Agent. */

@@ -117,31 +117,6 @@ const PLAYWRIGHT_BINDING_SOURCE_PATTERN =
 const PUPPETEER_BINDING_SOURCE_PATTERN = /This is the Puppeteer binding/;
 const SANNYSOFT_DOCUMENT_CACHE_KEY_PATTERN = /\$[a-z]dc_/;
 
-function hasMatchingKey(target: object, patterns: RegExp[]): boolean {
-  for (const key of Object.getOwnPropertyNames(target)) {
-    for (const pattern of patterns) {
-      if (pattern.test(key)) {
-        return true;
-      }
-    }
-  }
-
-  return false;
-}
-
-function hasMatchingTruthyKey(target: object, patterns: RegExp[]): boolean {
-  for (const key of Object.getOwnPropertyNames(target)) {
-    if (
-      patterns.some((pattern) => pattern.test(key)) &&
-      Boolean(getPropertySafely(target, key))
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 /** Reads a potentially page-defined property without letting its getter abort detection. */
 export function getPropertySafely(
   target: object,
@@ -152,59 +127,6 @@ export function getPropertySafely(
   } catch {
     return undefined;
   }
-}
-
-function hasFunctionSourceMarker(
-  context: ExtendedWindow,
-  pattern: RegExp,
-): boolean {
-  let toString: unknown;
-  try {
-    toString =
-      context.Function?.prototype.toString ?? Function.prototype.toString;
-  } catch {
-    return false;
-  }
-  if (typeof toString !== "function") {
-    return false;
-  }
-  for (const key of Object.getOwnPropertyNames(context)) {
-    const value = Object.getOwnPropertyDescriptor(context, key)?.value;
-    if (typeof value === "function") {
-      try {
-        if (pattern.test(toString.call(value))) {
-          return true;
-        }
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  return false;
-}
-
-function hasInstalledExposedFunction(target: object): boolean {
-  return Object.getOwnPropertyNames(target).some((key) => {
-    const value = Object.getOwnPropertyDescriptor(target, key)?.value as
-      | (Function & { __installed?: unknown })
-      | undefined;
-    if (typeof value !== "function") {
-      return false;
-    }
-    try {
-      return value.__installed === true;
-    } catch {
-      return false;
-    }
-  });
-}
-
-function hasPrefixedFunction(target: object, pattern: RegExp): boolean {
-  return Object.getOwnPropertyNames(target).some((key) =>
-    pattern.test(key) &&
-    typeof Object.getOwnPropertyDescriptor(target, key)?.value === "function"
-  );
 }
 
 function hasAutomationDocumentAttribute(context: ExtendedWindow): boolean {
@@ -219,11 +141,6 @@ function hasAutomationDocumentAttribute(context: ExtendedWindow): boolean {
   } catch {
     return false;
   }
-}
-
-/** Exact Selenium/WebDriver markers exposed on `document`. */
-export function isSeleniumDocumentArtifacts(context: ExtendedWindow): boolean {
-  return hasMatchingTruthyKey(context.document, LEGACY_DOCUMENT_KEY_PATTERNS);
 }
 
 function hasSannysoftDocumentCache(context: ExtendedWindow): boolean {
@@ -244,80 +161,6 @@ function hasSannysoftDocumentCache(context: ExtendedWindow): boolean {
   return false;
 }
 
-/** Renamed ChromeDriver constructor aliases left on the global object. */
-function hasRenamedChromeDriverGlobals(context: ExtendedWindow): boolean {
-  const constructors = [
-    ["Array", getPropertySafely(context, "Array")],
-    ["Promise", getPropertySafely(context, "Promise")],
-    ["Symbol", getPropertySafely(context, "Symbol")],
-  ] as const;
-  if (constructors.some(([, constructor]) => constructor === undefined)) {
-    return false;
-  }
-
-  const aliases = new Set<unknown>();
-  for (const key of Object.getOwnPropertyNames(context)) {
-    const descriptor = Object.getOwnPropertyDescriptor(context, key);
-    if (!descriptor || !("value" in descriptor)) {
-      continue;
-    }
-    for (const [canonicalName, constructor] of constructors) {
-      if (key !== canonicalName && descriptor.value === constructor) {
-        aliases.add(constructor);
-      }
-    }
-  }
-
-  return aliases.size === constructors.length;
-}
-
-/** Renamed Selenium element cache identified by its structural method triplet. */
-function hasRenamedChromeDriverDocumentCache(
-  context: ExtendedWindow,
-): boolean {
-  for (const key of Object.getOwnPropertyNames(context.document)) {
-    const descriptor = Object.getOwnPropertyDescriptor(context.document, key);
-    if (!descriptor || !("value" in descriptor)) {
-      continue;
-    }
-    const value = descriptor.value as unknown;
-    if (
-      (typeof value !== "object" || value === null) &&
-      typeof value !== "function"
-    ) {
-      continue;
-    }
-    try {
-      const cache = Object.getOwnPropertyDescriptor(value, "cache_");
-      const prototype = Object.getPrototypeOf(value) as object | null;
-      if (
-        !cache ||
-        !("value" in cache) ||
-        cache.value === undefined ||
-        !prototype
-      ) {
-        continue;
-      }
-      const actualNames = Object.getOwnPropertyNames(prototype).sort();
-      const expectedNames = [
-        "isNodeReachable_",
-        "retrieveItem",
-        "storeItem",
-      ];
-      if (
-        actualNames.length === expectedNames.length &&
-        actualNames.every((name, index) => name === expectedNames[index])
-      ) {
-        return true;
-      }
-    } catch {
-      continue;
-    }
-  }
-
-  return false;
-}
-
 /** Chromium UA without the browser-provided `window.chrome` object */
 export function isMissingChromeObject(context: ExtendedWindow): boolean {
   if (!isChromiumBrowser(context)) {
@@ -328,15 +171,6 @@ export function isMissingChromeObject(context: ExtendedWindow): boolean {
   // to ordinary web pages. Only the absence of the browser marker itself is
   // suspicious; requiring `runtime` makes legitimate Chromium look automated.
   return getPropertySafely(context, "chrome") === undefined;
-}
-
-/** Whether a WebGL context can be created without letting a blocked API abort detection. */
-export function hasWebGlContext(context: ExtendedWindow): boolean {
-  try {
-    return Boolean(context.document.createElement("canvas").getContext("webgl"));
-  } catch {
-    return false;
-  }
 }
 
 /** Reads the unmasked WebGL vendor/renderer pair, or `null` when unavailable. */
@@ -370,9 +204,258 @@ export function readWebGlIdentity(
   }
 }
 
-/** WebGL reports a software renderer such as SwiftShader or llvmpipe */
-export function isSoftwareRenderer(context: ExtendedWindow): boolean {
-  const identity = readWebGlIdentity(context);
+function matchesAny(value: string, patterns: RegExp[]): boolean {
+  for (let i = 0; i < patterns.length; i += 1) {
+    if (patterns[i].test(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getFunctionToString(context: ExtendedWindow): ((this: Function) => string) | null {
+  let toString: unknown;
+  try {
+    toString =
+      context.Function?.prototype.toString ?? Function.prototype.toString;
+  } catch {
+    return null;
+  }
+  return typeof toString === "function"
+    ? (toString as (this: Function) => string)
+    : null;
+}
+
+function isRenamedChromeDriverDocumentCacheValue(value: unknown): boolean {
+  if (
+    (typeof value !== "object" || value === null) &&
+    typeof value !== "function"
+  ) {
+    return false;
+  }
+  try {
+    const cache = Object.getOwnPropertyDescriptor(value, "cache_");
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (
+      !cache ||
+      !("value" in cache) ||
+      cache.value === undefined ||
+      !prototype
+    ) {
+      return false;
+    }
+    const actualNames = Object.getOwnPropertyNames(prototype).sort();
+    return (
+      actualNames.length === 3 &&
+      actualNames[0] === "isNodeReachable_" &&
+      actualNames[1] === "retrieveItem" &&
+      actualNames[2] === "storeItem"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isLegacyEnvironmentArtifacts(context: ExtendedWindow): boolean {
+  const processValue = getPropertySafely(context, "process");
+  const process =
+    (typeof processValue === "object" && processValue !== null) ||
+    typeof processValue === "function"
+      ? processValue
+      : undefined;
+  const versions = process
+    ? getPropertySafely(process, "versions")
+    : undefined;
+  const hasElectronVersion =
+    ((typeof versions === "object" && versions !== null) ||
+      typeof versions === "function") &&
+    getPropertySafely(versions, "electron") !== undefined;
+  const isElectron =
+    (process && getPropertySafely(process, "type") === "renderer") ||
+    hasElectronVersion ||
+    /(?:Electron|SlimerJS)/i.test(
+      `${context.navigator.userAgent} ${context.navigator.appVersion ?? ""}`,
+    );
+  let isSequentum = false;
+  try {
+    isSequentum = /Sequentum/i.test(String(context.external ?? ""));
+  } catch {
+    isSequentum = false;
+  }
+
+  return isElectron || isSequentum || hasAutomationDocumentAttribute(context);
+}
+
+/** @internal */
+export interface PageScanResult {
+  isPlaywright: boolean;
+  isPuppeteer: boolean;
+  isChromeDriver: boolean;
+  isSeleniumDocument: boolean;
+  isLegacyAutomation: boolean;
+  hasWebGl: boolean;
+  webGlIdentity: { vendor: string; renderer: string } | null;
+}
+
+/**
+ * Single-pass scan over `window` and `document` own properties plus a single
+ * WebGL context probe, avoiding repeated global enumerations and duplicate
+ * context creation inside `detectInstantClient`.
+ * @internal
+ */
+export function scanPageOnce(context: ExtendedWindow): PageScanResult {
+  let playwright = false;
+  let puppeteer = false;
+  let chromeDriver = false;
+  let seleniumDocument = false;
+  let legacyWindow = false;
+  let installedExposed = false;
+
+  const toString = getFunctionToString(context);
+  const arrayCtor = getPropertySafely(context, "Array");
+  const promiseCtor = getPropertySafely(context, "Promise");
+  const symbolCtor = getPropertySafely(context, "Symbol");
+  const checkRenamedGlobals =
+    arrayCtor !== undefined &&
+    promiseCtor !== undefined &&
+    symbolCtor !== undefined;
+  let hasArrayAlias = false;
+  let hasPromiseAlias = false;
+  let hasSymbolAlias = false;
+
+  for (const key of Object.getOwnPropertyNames(context)) {
+    if (!playwright && matchesAny(key, PLAYWRIGHT_KEY_PATTERNS)) {
+      playwright = true;
+    }
+    if (!puppeteer && matchesAny(key, PUPPETEER_KEY_PATTERNS)) {
+      puppeteer = true;
+    }
+    if (!chromeDriver && matchesAny(key, CHROMEDRIVER_KEY_PATTERNS)) {
+      chromeDriver = true;
+    }
+    if (
+      !legacyWindow &&
+      matchesAny(key, LEGACY_AUTOMATION_KEY_PATTERNS) &&
+      Boolean(getPropertySafely(context, key))
+    ) {
+      legacyWindow = true;
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(context, key);
+    if (!descriptor || !("value" in descriptor)) {
+      continue;
+    }
+    const value: unknown = descriptor.value;
+
+    if (checkRenamedGlobals) {
+      if (key !== "Array" && value === arrayCtor) hasArrayAlias = true;
+      else if (key !== "Promise" && value === promiseCtor) hasPromiseAlias = true;
+      else if (key !== "Symbol" && value === symbolCtor) hasSymbolAlias = true;
+    }
+
+    if (typeof value === "function") {
+      if (!puppeteer && /^puppeteer_/.test(key)) {
+        puppeteer = true;
+      }
+      if (!installedExposed) {
+        try {
+          if ((value as Function & { __installed?: unknown }).__installed === true) {
+            installedExposed = true;
+          }
+        } catch {
+          // Ignore hostile getters on exposed functions.
+        }
+      }
+      if (toString && (!playwright || !puppeteer)) {
+        try {
+          const source = toString.call(value);
+          if (!playwright && PLAYWRIGHT_BINDING_SOURCE_PATTERN.test(source)) {
+            playwright = true;
+          }
+          if (!puppeteer && PUPPETEER_BINDING_SOURCE_PATTERN.test(source)) {
+            puppeteer = true;
+          }
+        } catch {
+          // Ignore functions whose toString throws.
+        }
+      }
+    }
+  }
+
+  if (checkRenamedGlobals && hasArrayAlias && hasPromiseAlias && hasSymbolAlias) {
+    chromeDriver = true;
+  }
+
+  for (const key of Object.getOwnPropertyNames(context.document)) {
+    if (!chromeDriver && matchesAny(key, CHROMEDRIVER_KEY_PATTERNS)) {
+      chromeDriver = true;
+    }
+    if (
+      !seleniumDocument &&
+      matchesAny(key, LEGACY_DOCUMENT_KEY_PATTERNS) &&
+      Boolean(getPropertySafely(context.document, key))
+    ) {
+      seleniumDocument = true;
+    }
+    if (!chromeDriver) {
+      const descriptor = Object.getOwnPropertyDescriptor(context.document, key);
+      if (
+        descriptor &&
+        "value" in descriptor &&
+        isRenamedChromeDriverDocumentCacheValue(descriptor.value)
+      ) {
+        chromeDriver = true;
+      }
+    }
+  }
+
+  if (!chromeDriver && hasSannysoftDocumentCache(context)) {
+    chromeDriver = true;
+  }
+
+  let hasWebGl = false;
+  let webGlIdentity: { vendor: string; renderer: string } | null = null;
+  try {
+    const canvas = context.document.createElement("canvas");
+    const webgl = canvas.getContext("webgl");
+    hasWebGl = Boolean(webgl);
+    const gl = webgl ?? canvas.getContext("experimental-webgl" as "webgl");
+    if (gl) {
+      const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+      if (debugInfo) {
+        const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+        if (typeof renderer === "string") {
+          const vendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+          webGlIdentity = {
+            vendor: typeof vendor === "string" ? vendor : "",
+            renderer,
+          };
+        }
+      }
+    }
+  } catch {
+    // Keep defaults if canvas/WebGL is blocked.
+  }
+
+  return {
+    isPlaywright: playwright,
+    isPuppeteer: puppeteer,
+    isChromeDriver: chromeDriver,
+    isSeleniumDocument: seleniumDocument,
+    isLegacyAutomation:
+      legacyWindow ||
+      seleniumDocument ||
+      installedExposed ||
+      isLegacyEnvironmentArtifacts(context),
+    hasWebGl,
+    webGlIdentity,
+  };
+}
+
+/** @internal */
+export function isSoftwareRendererFromIdentity(
+  identity: { vendor: string; renderer: string } | null,
+): boolean {
   if (!identity) {
     return false;
   }
@@ -382,12 +465,11 @@ export function isSoftwareRenderer(context: ExtendedWindow): boolean {
   );
 }
 
-/**
- * The WebGL renderer names a graphics backend the User-Agent's platform
- * cannot provide — Direct3D off Windows, Metal off Apple.
- */
-export function isGpuPlatformMismatch(context: ExtendedWindow): boolean {
-  const identity = readWebGlIdentity(context);
+/** @internal */
+export function isGpuPlatformMismatchFromIdentity(
+  context: ExtendedWindow,
+  identity: { vendor: string; renderer: string } | null,
+): boolean {
   if (!identity) {
     return false;
   }
@@ -406,6 +488,19 @@ export function isGpuPlatformMismatch(context: ExtendedWindow): boolean {
   return GPU_PLATFORM_RULES.some(
     (rule) => rule.renderer.test(gpu) && !rule.platform.test(userAgent),
   );
+}
+
+/** WebGL reports a software renderer such as SwiftShader or llvmpipe */
+export function isSoftwareRenderer(context: ExtendedWindow): boolean {
+  return isSoftwareRendererFromIdentity(readWebGlIdentity(context));
+}
+
+/**
+ * The WebGL renderer names a graphics backend the User-Agent's platform
+ * cannot provide — Direct3D off Windows, Metal off Apple.
+ */
+export function isGpuPlatformMismatch(context: ExtendedWindow): boolean {
+  return isGpuPlatformMismatchFromIdentity(context, readWebGlIdentity(context));
 }
 
 /** Window has no browser chrome and sits at the origin — common in headless automation */
@@ -440,78 +535,30 @@ export function isEmptyPlugins(context: ExtendedWindow): boolean {
   return context.navigator.plugins.length === 0;
 }
 
-/** Legacy automation and embedded-runtime artifacts, excluding exact frameworks. */
-export function isLegacyAutomationArtifacts(context: ExtendedWindow): boolean {
-  const processValue = getPropertySafely(context, "process");
-  const process =
-    (typeof processValue === "object" && processValue !== null) ||
-    typeof processValue === "function"
-      ? processValue
-      : undefined;
-  const versions = process
-    ? getPropertySafely(process, "versions")
-    : undefined;
-  const hasElectronVersion =
-    ((typeof versions === "object" && versions !== null) ||
-      typeof versions === "function") &&
-    getPropertySafely(versions, "electron") !== undefined;
-  const isElectron =
-    (process && getPropertySafely(process, "type") === "renderer") ||
-    hasElectronVersion ||
-    /(?:Electron|SlimerJS)/i.test(
-      `${context.navigator.userAgent} ${context.navigator.appVersion ?? ""}`,
-    );
-  let isSequentum = false;
-  try {
-    isSequentum = /Sequentum/i.test(String(context.external ?? ""));
-  } catch {
-    isSequentum = false;
-  }
-
-  return (
-    isElectron ||
-    isSequentum ||
-    hasMatchingTruthyKey(context, LEGACY_AUTOMATION_KEY_PATTERNS) ||
-    isSeleniumDocumentArtifacts(context) ||
-    hasInstalledExposedFunction(context) ||
-    hasAutomationDocumentAttribute(context)
-  );
-}
-
 /** Known automation framework/runtime artifacts on `window` / `document` */
 export function isAutomationArtifacts(context: ExtendedWindow): boolean {
-  return isPlaywright(context) ||
-    isPuppeteer(context) ||
-    isChromeDriver(context) ||
-    isLegacyAutomationArtifacts(context);
+  const scan = scanPageOnce(context);
+  return (
+    scan.isPlaywright ||
+    scan.isPuppeteer ||
+    scan.isChromeDriver ||
+    scan.isLegacyAutomation
+  );
 }
 
 /** Playwright bindings or init-script registries leaked into the page realm. */
 export function isPlaywright(context: ExtendedWindow): boolean {
-  return (
-    hasMatchingKey(context, PLAYWRIGHT_KEY_PATTERNS) ||
-    hasFunctionSourceMarker(context, PLAYWRIGHT_BINDING_SOURCE_PATTERN)
-  );
+  return scanPageOnce(context).isPlaywright;
 }
 
 /** Puppeteer evaluation helpers leaked into the page realm. */
 export function isPuppeteer(context: ExtendedWindow): boolean {
-  return (
-    hasMatchingKey(context, PUPPETEER_KEY_PATTERNS) ||
-    hasPrefixedFunction(context, /^puppeteer_/) ||
-    hasFunctionSourceMarker(context, PUPPETEER_BINDING_SOURCE_PATTERN)
-  );
+  return scanPageOnce(context).isPuppeteer;
 }
 
 /** ChromeDriver/Selenium `cdc_` and element-cache artifacts. */
 export function isChromeDriver(context: ExtendedWindow): boolean {
-  return (
-    hasMatchingKey(context, CHROMEDRIVER_KEY_PATTERNS) ||
-    hasMatchingKey(context.document, CHROMEDRIVER_KEY_PATTERNS) ||
-    hasSannysoftDocumentCache(context) ||
-    hasRenamedChromeDriverGlobals(context) ||
-    hasRenamedChromeDriverDocumentCache(context)
-  );
+  return scanPageOnce(context).isChromeDriver;
 }
 
 /** UA major version or mobile/platform claim conflicts with User-Agent Client Hints. */
@@ -1048,17 +1095,22 @@ export function hasSparseCanvasNoise(context: ExtendedWindow): boolean {
     const read = () => ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     const data = read();
     if (data.length !== canvas.width * canvas.height * 4) return false;
-    const expected = [97, 130, 154, 255];
     let edits = 0;
-    for (let i = 0; i < data.length; i++) {
-      const delta = Math.abs(data[i] - expected[i % 4]);
-      if (delta > 1) return false;
-      edits += delta;
+    for (let i = 0; i < data.length; i += 4) {
+      const dr = Math.abs(data[i] - 97);
+      const dg = Math.abs(data[i + 1] - 130);
+      const db = Math.abs(data[i + 2] - 154);
+      const da = Math.abs(data[i + 3] - 255);
+      if (dr > 1 || dg > 1 || db > 1 || da > 1) return false;
+      edits += dr + dg + db + da;
     }
     // Require multiple edits, but fewer than 1% of all channels.
     if (edits < 3 || edits >= data.length / 100) return false;
     const repeat = read();
-    return data.every((value, i) => value === repeat[i]);
+    for (let i = 0; i < data.length; i += 1) {
+      if (data[i] !== repeat[i]) return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -1170,19 +1222,25 @@ export function isTimezoneInconsistent(context: ExtendedWindow): boolean {
       minute: "2-digit",
       second: "2-digit",
     }).formatToParts(now);
-    const field = (type: string): number =>
-      Number(parts.find((part) => part.type === type)?.value);
+    let year = NaN;
+    let month = NaN;
+    let day = NaN;
+    let hour = NaN;
+    let minute = NaN;
+    let second = NaN;
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i];
+      if (part.type === "year") year = Number(part.value);
+      else if (part.type === "month") month = Number(part.value);
+      else if (part.type === "day") day = Number(part.value);
+      else if (part.type === "hour") hour = Number(part.value);
+      else if (part.type === "minute") minute = Number(part.value);
+      else if (part.type === "second") second = Number(part.value);
+    }
 
     // Reading the wall clock of the named zone as if it were UTC turns the
     // difference from the real instant into that zone's offset.
-    const asUtc = dateConstructor.UTC(
-      field("year"),
-      field("month") - 1,
-      field("day"),
-      field("hour"),
-      field("minute"),
-      field("second"),
-    );
+    const asUtc = dateConstructor.UTC(year, month - 1, day, hour, minute, second);
     if (!Number.isFinite(asUtc)) {
       return false;
     }

@@ -78,12 +78,18 @@ export class MemoryVisitorStore implements VisitorStore {
   async findCandidates(indexKeys: string[]): Promise<VisitorRecord[]> {
     this.pruneVisitors();
     const ids = new Set<string>();
-    for (const key of indexKeys) {
-      for (const id of this.keyIndex.get(key) ?? []) {
-        ids.add(id);
+    const results: VisitorRecord[] = [];
+    for (let i = 0; i < indexKeys.length; i += 1) {
+      const bucket = this.keyIndex.get(indexKeys[i]);
+      if (!bucket) continue;
+      for (const id of bucket) {
+        if (!ids.has(id)) {
+          ids.add(id);
+          results.push(this.visitors.get(id)!);
+        }
       }
     }
-    return [...ids].map((id) => this.visitors.get(id)!);
+    return results;
   }
 
   async saveVisitor(record: VisitorRecord): Promise<void> {

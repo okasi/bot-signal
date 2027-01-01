@@ -1006,3 +1006,74 @@ describe("touch gesture analysis", () => {
     expect(result.isLegitClient).toBe(true);
   });
 });
+
+describe("behavioral fast-path edge cases", () => {
+  it("handles empty clicks and unsorted mouse moves", () => {
+    expect(hasClickWithoutMouseMovement([], [])).toBe(false);
+    const unsorted: MouseSample[] = [
+      { x: 10, y: 10, t: 3_000, isTrusted: true },
+      { x: 12, y: 12, t: 1_500, isTrusted: true },
+    ];
+    const clicks: ClickSample[] = [{ x: 12, y: 12, t: 2_000, isTrusted: true, detail: 1 }];
+    expect(hasClickWithoutMouseMovement(unsorted, clicks)).toBe(false);
+    expect(
+      hasClickWithoutMouseMovement(unsorted, [{ x: 12, y: 12, t: 6_000, isTrusted: true, detail: 1 }]),
+    ).toBe(true);
+  });
+
+  it("short-circuits CDP coordinate leaks on distinct leaked mouse and click points", () => {
+    const leaked = (pageX: number, pageY: number) => ({
+      x: pageX, y: pageY, t: 100, isTrusted: true, pageX, pageY, screenX: pageX, screenY: pageY, isFullscreen: false,
+    });
+    expect(hasCdpInputCoordinateLeak([leaked(10, 20), leaked(10, 20)], [{ ...leaked(30, 40), detail: 1 }])).toBe(true);
+    expect(hasCdpInputCoordinateLeak([], [{ ...leaked(10, 20), detail: 1 }, { ...leaked(10, 20), detail: 1 }])).toBe(false);
+    expect(hasCdpInputCoordinateLeak([], [{ ...leaked(10, 20), detail: 1 }, { ...leaked(30, 40), detail: 1 }])).toBe(true);
+  });
+
+  it("handles sorted moves that all precede a click", () => {
+    const moves: MouseSample[] = [
+      { x: 10, y: 10, t: 100, isTrusted: true },
+      { x: 20, y: 20, t: 200, isTrusted: true },
+    ];
+    expect(
+      hasClickWithoutMouseMovement(moves, [{ x: 20, y: 20, t: 5_000, isTrusted: true, detail: 1 }]),
+    ).toBe(true);
+  });
+
+  it("handles zero-delta scroll streams with zero intervals", () => {
+    const zeros: ScrollSample[] = Array.from({ length: 8 }, () => ({
+      deltaY: 0,
+      t: 100,
+      isTrusted: true,
+    }));
+    expect(hasLinearScroll(zeros)).toBe(true);
+  });
+
+  it("checks sliding scroll windows when deltas are uniform but intervals vary", () => {
+    const scrolls: ScrollSample[] = Array.from({ length: 10 }, (_, i) => ({
+      deltaY: 100,
+      t: i * 100 + (i % 2 === 0 ? 0 : 70),
+      isTrusted: true,
+    }));
+    expect(hasLinearScroll(scrolls)).toBe(false);
+  });
+
+  it("handles zero-delta scroll streams", () => {
+    const zeros: ScrollSample[] = Array.from({ length: 8 }, (_, i) => ({
+      deltaY: 0,
+      t: i * 100,
+      isTrusted: true,
+    }));
+    expect(hasLinearScroll(zeros)).toBe(true);
+  });
+
+  it("checks binary search branch when click precedes all moves", () => {
+    const moves: MouseSample[] = [
+      { x: 10, y: 10, t: 5_000, isTrusted: true },
+      { x: 20, y: 20, t: 6_000, isTrusted: true },
+    ];
+    expect(
+      hasClickWithoutMouseMovement(moves, [{ x: 10, y: 10, t: 1_000, isTrusted: true, detail: 1 }]),
+    ).toBe(true);
+  });
+});

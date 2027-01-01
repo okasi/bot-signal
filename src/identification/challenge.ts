@@ -1,4 +1,4 @@
-import { createSha256, leadingZeroBits, sha256Words } from "./sha256.js";
+import { createSha256, sha256LeadingZeroBits } from "./sha256.js";
 
 /** Mirrors the server's `Challenge`; kept structural so the browser bundle stays server-free. */
 export interface ChallengeLike {
@@ -33,10 +33,10 @@ const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setTimeou
 const timeoutError = () => new Error("bot-signal challenge timed out");
 
 const workerSource = () => `
-  const { sha256Words, leadingZeroBits } = (${createSha256.toString()})();
+  const { leadingZeroBitsOf } = (${createSha256.toString()})();
   self.onmessage = ({ data: { salt, difficulty } }) => {
     let nonce = 0;
-    while (leadingZeroBits(sha256Words(salt + nonce)) < difficulty) nonce += 1;
+    while (leadingZeroBitsOf(salt + nonce) < difficulty) nonce += 1;
     self.postMessage(nonce);
   };
 `;
@@ -75,7 +75,7 @@ function solveInWorker(challenge: ChallengeLike, deadline: number): Promise<numb
 
 async function solveInBatches(challenge: ChallengeLike, deadline: number, batchSize: number): Promise<number> {
   let nonce = 0;
-  while (leadingZeroBits(sha256Words(`${challenge.salt}${nonce}`)) < challenge.difficulty) {
+  while (sha256LeadingZeroBits(`${challenge.salt}${nonce}`) < challenge.difficulty) {
     nonce += 1;
     if (nonce % batchSize === 0) {
       if (Date.now() > deadline) {

@@ -988,6 +988,47 @@ describe("isChromiumBrowser", () => {
       ),
     ).toBe(false);
   });
+
+  it("ignores non-string WebGL vendor and handles function source errors in single-pass scan", () => {
+    const context = createMockContext({
+      document: {
+        createElement: (tag: string) => {
+          if (tag === "canvas") {
+            return {
+              width: 0,
+              height: 0,
+              getContext: (type: string) =>
+                type === "webgl"
+                  ? {
+                      getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1, UNMASKED_VENDOR_WEBGL: 2 }),
+                      getParameter: (param: number) => (param === 1 ? "ANGLE (Apple)" : 123),
+                    }
+                  : null,
+            };
+          }
+          return { remove() {}, style: {}, contentWindow: null };
+        },
+        documentElement: { appendChild() {}, hasAttribute: () => false },
+      } as unknown as ExtendedWindow["document"],
+      Function: {
+        prototype: {
+          toString() {
+            throw new Error("blocked");
+          },
+        },
+      } as unknown as ExtendedWindow["Function"],
+    });
+    (context as Record<string, unknown>).someFn = () => 1;
+    expect(detectInstantClient(context).isSoftwareRenderer).toBe(false);
+
+    const bothFound = createMockContext({
+      __playwright: 1,
+      __puppeteer_evaluation_script__: 1,
+    } as Partial<ExtendedWindow>);
+    (bothFound as Record<string, unknown>).extraFn = () => 2;
+    const bothResult = detectInstantClient(bothFound);
+    expect(bothResult.isPlaywright && bothResult.isPuppeteer).toBe(true);
+  });
 });
 
 describe("detectInstantClientAsync", () => {

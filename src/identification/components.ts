@@ -1,6 +1,6 @@
 import { getPropertySafely, readWebGlIdentity } from "../checks.js";
 import type { ExtendedWindow } from "../types.js";
-import { hash64 } from "./hash.js";
+import { hash64, hash64Bytes } from "./hash.js";
 import type { DeviceComponents } from "./types.js";
 
 /** Font families probed by width measurement. Order is part of the component. */
@@ -104,17 +104,9 @@ export function readCanvasComponent(context: ExtendedWindow): string | null {
       return null;
     }
 
-    // Hash pixels, not toDataURL(): PNG encoding is not byte-stable.
-    let text = "";
-    for (let index = 0; index < data.length; index += 4) {
-      text += String.fromCharCode(
-        data[index]!,
-        data[index + 1]!,
-        data[index + 2]!,
-        data[index + 3]!,
-      );
-    }
-    return hash64(text);
+    // Hash pixels directly, not toDataURL() (PNG encoding is not byte-stable)
+    // and without building an intermediate 40k-character string.
+    return hash64Bytes(data);
   });
 }
 
@@ -138,24 +130,60 @@ const WEBGL_PARAMETERS = [
   0x0d50, // SUBPIXEL_BITS
 ] as const;
 
+function readWebGlParamsFromContext(gl: WebGLRenderingContext): string | null {
+  if (typeof gl.getParameter !== "function") {
+    return null;
+  }
+
+  const values = WEBGL_PARAMETERS.map((parameter) => {
+    const value: unknown = gl.getParameter(parameter);
+    return value && typeof value === "object" && "length" in value
+      ? Array.from(value as ArrayLike<number>).join("x")
+      : String(value);
+  });
+  const extensions = (gl.getSupportedExtensions?.() ?? []).slice().sort();
+  return hash64(`${values.join(",")}|${extensions.join(",")}`);
+}
+
 /** Hash of WebGL limits and supported extensions. */
 export function readWebGlParamsComponent(context: ExtendedWindow): string | null {
   return safely(() => {
     const canvas = context.document.createElement("canvas");
     const gl = canvas.getContext("webgl") as WebGLRenderingContext | null;
-    if (!gl || typeof gl.getParameter !== "function") {
+    return gl ? readWebGlParamsFromContext(gl) : null;
+  });
+}
+
+function readWebGlIdentityFromContext(gl: WebGLRenderingContext): string | null {
+  return safely(() => {
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    if (!debugInfo) {
       return null;
     }
-
-    const values = WEBGL_PARAMETERS.map((parameter) => {
-      const value: unknown = gl.getParameter(parameter);
-      return value && typeof value === "object" && "length" in value
-        ? Array.from(value as ArrayLike<number>).join("x")
-        : String(value);
-    });
-    const extensions = (gl.getSupportedExtensions?.() ?? []).slice().sort();
-    return hash64(`${values.join(",")}|${extensions.join(",")}`);
+    const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+    if (typeof renderer !== "string") {
+      return null;
+    }
+    const vendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+    return clip(`${typeof vendor === "string" ? vendor : ""}~${renderer}`);
   });
+}
+
+function readWebGlPair(
+  context: ExtendedWindow,
+): { webgl: string | null; webglParams: string | null } {
+  const gl = safely(() => {
+    const canvas = context.document.createElement("canvas");
+    return (canvas.getContext("webgl") ??
+      canvas.getContext("experimental-webgl" as "webgl")) as WebGLRenderingContext | null;
+  });
+  if (!gl) {
+    return { webgl: null, webglParams: null };
+  }
+  return {
+    webgl: readWebGlIdentityFromContext(gl),
+    webglParams: safely(() => readWebGlParamsFromContext(gl)),
+  };
 }
 
 /** Comma-separated list of installed fonts detected by width measurement, hashed. */
@@ -417,10 +445,11 @@ export async function readAudioComponent(
 export async function collectDeviceComponents(
   context: ExtendedWindow,
 ): Promise<DeviceComponents> {
+  const { webgl, webglParams } = readWebGlPair(context);
   return {
     canvas: readCanvasComponent(context),
-    webgl: readWebGlComponent(context),
-    webglParams: readWebGlParamsComponent(context),
+    webgl,
+    webglParams,
     audio: await readAudioComponent(context),
     fonts: readFontsComponent(context),
     screen: readScreenComponent(context),

@@ -63,44 +63,40 @@ const TYPING_SUPERHUMAN_INTERVAL_MS = 25;
 const TAP_CV_INTERVAL_MAX = 0.08;
 const TAP_SUPERHUMAN_INTERVAL_MS = 25;
 
-/**
- * Returns true if the whole trace, or any contiguous `window`-length slice of
- * it, satisfies `isLinear`. Sliding by one guarantees a linear run of at least
- * `window` samples is caught regardless of where it starts.
- */
-function anyLinearWindow<T>(
-  samples: T[],
-  window: number,
-  isLinear: (segment: T[]) => boolean,
-): boolean {
-  if (samples.length <= window) {
-    return isLinear(samples);
+function meanRange(values: ArrayLike<number>, start: number, end: number): number {
+  let sum = 0;
+  for (let i = start; i < end; i += 1) {
+    sum += values[i];
   }
-
-  for (let start = 0; start + window <= samples.length; start += 1) {
-    if (isLinear(samples.slice(start, start + window))) {
-      return true;
-    }
-  }
-
-  return false;
+  return sum / (end - start);
 }
 
 function mean(values: number[]): number {
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  return meanRange(values, 0, values.length);
 }
 
-function coefficientOfVariation(values: number[]): number {
-  const average = mean(values);
+function coefficientOfVariationRange(
+  values: ArrayLike<number>,
+  start: number,
+  end: number,
+): number {
+  const count = end - start;
+  const average = meanRange(values, start, end);
   if (average === 0) {
     return 0;
   }
 
-  const variance =
-    values.reduce((sum, value) => sum + (value - average) ** 2, 0) /
-    values.length;
+  let varianceSum = 0;
+  for (let i = start; i < end; i += 1) {
+    const diff = values[i] - average;
+    varianceSum += diff * diff;
+  }
 
-  return Math.sqrt(variance) / Math.abs(average);
+  return Math.sqrt(varianceSum / count) / Math.abs(average);
+}
+
+function coefficientOfVariation(values: number[]): number {
+  return coefficientOfVariationRange(values, 0, values.length);
 }
 
 /** Anything with a position and a timestamp — a mouse move or a touch move. */
@@ -110,14 +106,21 @@ interface PointSample {
   t: number;
 }
 
-function maxLineDeviation(points: PointSample[]): number {
-  const start = points[0];
-  let end = points[points.length - 1];
-  let lineLength = Math.hypot(end.x - start.x, end.y - start.y);
+function maxLineDeviationRange(
+  points: PointSample[],
+  startIdx: number,
+  endIdx: number,
+): number {
+  const start = points[startIdx];
+  let end = points[endIdx - 1];
+  const dx0 = end.x - start.x;
+  const dy0 = end.y - start.y;
+  let lineLength = Math.hypot(dx0, dy0);
 
   // A closed path still needs a baseline; use its farthest point from the start.
   if (lineLength === 0) {
-    for (const point of points) {
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const point = points[i];
       const distance = Math.hypot(point.x - start.x, point.y - start.y);
       if (distance > lineLength) {
         end = point;
@@ -130,14 +133,17 @@ function maxLineDeviation(points: PointSample[]): number {
     return 0;
   }
 
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
   let maxDeviation = 0;
 
-  for (const point of points) {
-    const area = Math.abs(
-      (end.x - start.x) * (start.y - point.y) -
-        (start.x - point.x) * (end.y - start.y),
-    );
-    maxDeviation = Math.max(maxDeviation, area / lineLength);
+  for (let i = startIdx; i < endIdx; i += 1) {
+    const point = points[i];
+    const area = Math.abs(dx * (start.y - point.y) - (start.x - point.x) * dy);
+    const deviation = area / lineLength;
+    if (deviation > maxDeviation) {
+      maxDeviation = deviation;
+    }
   }
 
   return maxDeviation;
@@ -160,28 +166,99 @@ function createSignal(
   };
 }
 
-function isLinearPointerSegment(points: PointSample[]): boolean {
-  const speeds: number[] = [];
-
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1];
-    const current = points[index];
-    const elapsed = current.t - previous.t;
-
-    if (elapsed <= 0) {
-      continue;
-    }
-
-    speeds.push(
-      Math.hypot(current.x - previous.x, current.y - previous.y) / elapsed,
-    );
-  }
-
-  if (speeds.length < 5) {
+/**
+ * Checks whether the whole point trace or any contiguous `MOUSE_LINEAR_WINDOW`
+ * slice is near-linear at near-constant speed. Precomputes valid speeds once
+ * with a prefix-count array so sliding windows allocate zero slices.
+ */
+function hasLinearPointerTrace(points: PointSample[]): boolean {
+  const total = points.length;
+  if (total < MIN_MOUSE_FOR_LINEAR) {
     return false;
   }
 
-  return coefficientOfVariation(speeds) < MOUSE_CV_SPEED_MAX && maxLineDeviation(points) < MOUSE_MAX_LINE_DEVIATION;
+  // speeds[i] corresponds to the segment from points[i] to points[i + 1], or -1 when elapsed <= 0.
+  const segmentCount = total - 1;
+  const speeds = new Float64Array(segmentCount);
+  let validTotal = 0;
+
+  for (let i = 0; i < segmentCount; i += 1) {
+    const previous = points[i];
+    const current = points[i + 1];
+    const elapsed = current.t - previous.t;
+    if (elapsed > 0) {
+      const dx = current.x - previous.x;
+      const dy = current.y - previous.y;
+      speeds[i] = Math.sqrt(dx * dx + dy * dy) / elapsed;
+      validTotal += 1;
+    } else {
+      speeds[i] = -1;
+    }
+  }
+
+  if (validTotal < 5) {
+    return false;
+  }
+
+  // Slide a running sum/sum-of-squares across the segments so non-linear
+  // windows skip inner CV and line-deviation passes in O(1).
+  const windowSize = total <= MOUSE_LINEAR_WINDOW ? total : MOUSE_LINEAR_WINDOW;
+  const windowSegments = windowSize - 1;
+  let sum = 0;
+  let sumSq = 0;
+  let validCount = 0;
+
+  for (let i = 0; i < windowSegments; i += 1) {
+    const s = speeds[i];
+    if (s >= 0) {
+      sum += s;
+      sumSq += s * s;
+      validCount += 1;
+    }
+  }
+
+  const maxStart = total - windowSize;
+  const windowSpeeds: number[] = [];
+  for (let start = 0; start <= maxStart; start += 1) {
+    if (validCount >= 5) {
+      const average = sum / validCount;
+      const variance = sumSq / validCount - average * average;
+      // Add a generous tolerance to guard against floating-point cancellation
+      // in sumSq - mean^2; confirm candidates with the exact two-pass CV.
+      const approxCv = average === 0 ? 0 : Math.sqrt(Math.max(0, variance)) / Math.abs(average);
+      if (approxCv < MOUSE_CV_SPEED_MAX * 1.25 + 1e-6) {
+        const end = start + windowSize;
+        windowSpeeds.length = 0;
+        for (let i = start; i < end - 1; i += 1) {
+          const s = speeds[i];
+          if (s >= 0) windowSpeeds.push(s);
+        }
+        if (
+          coefficientOfVariationRange(windowSpeeds, 0, windowSpeeds.length) < MOUSE_CV_SPEED_MAX &&
+          maxLineDeviationRange(points, start, end) < MOUSE_MAX_LINE_DEVIATION
+        ) {
+          return true;
+        }
+      }
+    }
+
+    if (start < maxStart) {
+      const outgoing = speeds[start];
+      if (outgoing >= 0) {
+        sum -= outgoing;
+        sumSq -= outgoing * outgoing;
+        validCount -= 1;
+      }
+      const incoming = speeds[start + windowSegments];
+      if (incoming >= 0) {
+        sum += incoming;
+        sumSq += incoming * incoming;
+        validCount += 1;
+      }
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -189,11 +266,7 @@ function isLinearPointerSegment(points: PointSample[]): boolean {
  * @internal
  */
 export function hasLinearMouseMovement(mouseMoves: MouseSample[]): boolean {
-  if (mouseMoves.length < MIN_MOUSE_FOR_LINEAR) {
-    return false;
-  }
-
-  return anyLinearWindow(mouseMoves, MOUSE_LINEAR_WINDOW, isLinearPointerSegment);
+  return hasLinearPointerTrace(mouseMoves);
 }
 
 /** More than 50 mouse events all report zero browser-provided movement deltas. */
@@ -208,6 +281,9 @@ export function hasZeroMouseMovementDeltas(mouseMoves: MouseSample[]): boolean {
  * Cursor covered an implausible distance between closely-spaced events.
  * @internal
  */
+const TELEPORT_FAST_DISTANCE_SQ = TELEPORT_FAST_DISTANCE_PX * TELEPORT_FAST_DISTANCE_PX;
+const TELEPORT_ANY_DISTANCE_SQ = TELEPORT_ANY_DISTANCE_PX * TELEPORT_ANY_DISTANCE_PX;
+
 function hasTeleport(points: PointSample[]): boolean {
   for (let index = 1; index < points.length; index += 1) {
     const previous = points[index - 1];
@@ -218,13 +294,15 @@ function hasTeleport(points: PointSample[]): boolean {
       continue;
     }
 
-    const distance = Math.hypot(current.x - previous.x, current.y - previous.y);
+    const dx = current.x - previous.x;
+    const dy = current.y - previous.y;
+    const distanceSq = dx * dx + dy * dy;
 
-    if (elapsed <= TELEPORT_FAST_ELAPSED_MS && distance > TELEPORT_FAST_DISTANCE_PX) {
+    if (elapsed <= TELEPORT_FAST_ELAPSED_MS && distanceSq > TELEPORT_FAST_DISTANCE_SQ) {
       return true;
     }
 
-    if (distance > TELEPORT_ANY_DISTANCE_PX) {
+    if (distanceSq > TELEPORT_ANY_DISTANCE_SQ) {
       return true;
     }
   }
@@ -276,22 +354,75 @@ export function hasCdpInputCoordinateLeak(
   mouseMoves: MouseSample[],
   clicks: ClickSample[],
 ): boolean {
-  const leaked = [
-    ...mouseMoves,
-    ...clicks.filter(isPointerClick),
-  ].filter(hasLeakedInputCoordinates);
-  const distinctPositions = new Set(
-    leaked.map((sample) => `${sample.pageX},${sample.pageY}`),
-  );
-  return distinctPositions.size >= 2;
+  let hasFirst = false;
+  let firstX = 0;
+  let firstY = 0;
+
+  for (let i = 0; i < mouseMoves.length; i += 1) {
+    const sample = mouseMoves[i];
+    if (!hasLeakedInputCoordinates(sample)) continue;
+    if (!hasFirst) {
+      hasFirst = true;
+      firstX = sample.pageX!;
+      firstY = sample.pageY!;
+    } else if (sample.pageX !== firstX || sample.pageY !== firstY) {
+      return true;
+    }
+  }
+
+  for (let i = 0; i < clicks.length; i += 1) {
+    const sample = clicks[i];
+    if (!isPointerClick(sample) || !hasLeakedInputCoordinates(sample)) continue;
+    if (!hasFirst) {
+      hasFirst = true;
+      firstX = sample.pageX!;
+      firstY = sample.pageY!;
+    } else if (sample.pageX !== firstX || sample.pageY !== firstY) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isTimeSorted(samples: Array<{ t: number }>): boolean {
+  for (let i = 1; i < samples.length; i += 1) {
+    if (samples[i].t < samples[i - 1].t) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function hasRecentSample(
   samples: Array<{ t: number }>,
   at: number,
   windowMs: number,
+  sorted: boolean,
 ): boolean {
-  return samples.some((sample) => sample.t >= at - windowMs && sample.t <= at);
+  const minTime = at - windowMs;
+  if (!sorted) {
+    for (let i = 0; i < samples.length; i += 1) {
+      const t = samples[i].t;
+      if (t >= minTime && t <= at) return true;
+    }
+    return false;
+  }
+
+  let low = 0;
+  let high = samples.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const t = samples[mid].t;
+    if (t < minTime) {
+      low = mid + 1;
+    } else if (t > at) {
+      high = mid - 1;
+    } else {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -303,12 +434,22 @@ export function hasClickWithoutMouseMovement(
   clicks: ClickSample[],
   touches: TouchSample[] = [],
 ): boolean {
-  return clicks.some(
-    (click) =>
+  if (clicks.length === 0) {
+    return false;
+  }
+  const mouseSorted = isTimeSorted(mouseMoves);
+  const touchSorted = isTimeSorted(touches);
+  for (let i = 0; i < clicks.length; i += 1) {
+    const click = clicks[i];
+    if (
       isPointerClick(click) &&
-      !hasRecentSample(mouseMoves, click.t, CLICK_ORIGIN_WINDOW_MS) &&
-      !hasRecentSample(touches, click.t, CLICK_ORIGIN_WINDOW_MS),
-  );
+      !hasRecentSample(mouseMoves, click.t, CLICK_ORIGIN_WINDOW_MS, mouseSorted) &&
+      !hasRecentSample(touches, click.t, CLICK_ORIGIN_WINDOW_MS, touchSorted)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -327,30 +468,74 @@ export function hasNoMouseActivity(
   );
 }
 
-function isLinearScrollSegment(scrollEvents: ScrollSample[]): boolean {
-  const deltas = scrollEvents.map((event) => Math.abs(event.deltaY));
-  const intervals: number[] = [];
-
-  for (let index = 1; index < scrollEvents.length; index += 1) {
-    intervals.push(scrollEvents[index].t - scrollEvents[index - 1].t);
-  }
-
-  return (
-    coefficientOfVariation(deltas) < SCROLL_CV_DELTA_MAX &&
-    coefficientOfVariation(intervals) < SCROLL_CV_INTERVAL_MAX
-  );
-}
-
 /**
  * Scroll deltas and inter-event timing are too uniform to be a human hand.
  * @internal
  */
 export function hasLinearScroll(scrollEvents: ScrollSample[]): boolean {
-  if (scrollEvents.length < MIN_SCROLL_FOR_LINEAR) {
+  const total = scrollEvents.length;
+  if (total < MIN_SCROLL_FOR_LINEAR) {
     return false;
   }
 
-  return anyLinearWindow(scrollEvents, SCROLL_LINEAR_WINDOW, isLinearScrollSegment);
+  const deltas = new Float64Array(total);
+  const intervals = new Float64Array(total - 1);
+  deltas[0] = Math.abs(scrollEvents[0].deltaY);
+  for (let i = 1; i < total; i += 1) {
+    deltas[i] = Math.abs(scrollEvents[i].deltaY);
+    intervals[i - 1] = scrollEvents[i].t - scrollEvents[i - 1].t;
+  }
+
+  const windowSize = total <= SCROLL_LINEAR_WINDOW ? total : SCROLL_LINEAR_WINDOW;
+  const intervalWindow = windowSize - 1;
+  let dSum = 0;
+  let dSumSq = 0;
+  for (let i = 0; i < windowSize; i += 1) {
+    const d = deltas[i];
+    dSum += d;
+    dSumSq += d * d;
+  }
+  let iSum = 0;
+  let iSumSq = 0;
+  for (let i = 0; i < intervalWindow; i += 1) {
+    const v = intervals[i];
+    iSum += v;
+    iSumSq += v * v;
+  }
+
+  const maxStart = total - windowSize;
+  for (let start = 0; start <= maxStart; start += 1) {
+    const dAvg = dSum / windowSize;
+    const dVar = dSumSq / windowSize - dAvg * dAvg;
+    const approxDCv = dAvg === 0 ? 0 : Math.sqrt(Math.max(0, dVar)) / Math.abs(dAvg);
+    if (approxDCv < SCROLL_CV_DELTA_MAX * 1.25 + 1e-6) {
+      const iAvg = iSum / intervalWindow;
+      const iVar = iSumSq / intervalWindow - iAvg * iAvg;
+      const approxICv = iAvg === 0 ? 0 : Math.sqrt(Math.max(0, iVar)) / Math.abs(iAvg);
+      const end = start + windowSize;
+      if (
+        approxICv < SCROLL_CV_INTERVAL_MAX * 1.25 + 1e-6 &&
+        coefficientOfVariationRange(deltas, start, end) < SCROLL_CV_DELTA_MAX &&
+        coefficientOfVariationRange(intervals, start, end - 1) < SCROLL_CV_INTERVAL_MAX
+      ) {
+        return true;
+      }
+    }
+
+    if (start < maxStart) {
+      const dOut = deltas[start];
+      const dIn = deltas[start + windowSize];
+      dSum += dIn - dOut;
+      dSumSq += dIn * dIn - dOut * dOut;
+
+      const iOut = intervals[start];
+      const iIn = intervals[start + intervalWindow];
+      iSum += iIn - iOut;
+      iSumSq += iIn * iIn - iOut * iOut;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -426,7 +611,7 @@ export function hasLinearTouchMovement(touches: TouchSample[] = []): boolean {
   return splitTouchGestures(touches).some(
     (gesture) =>
       gesture.length >= MIN_TOUCH_MOVES_FOR_LINEAR &&
-      anyLinearWindow(gesture, MOUSE_LINEAR_WINDOW, isLinearPointerSegment),
+      hasLinearPointerTrace(gesture),
   );
 }
 
@@ -460,20 +645,27 @@ export function hasLinearTapRhythm(touches: TouchSample[] = []): boolean {
   );
 }
 
+function hasUntrusted(events: Array<{ isTrusted: boolean }>): boolean {
+  for (let i = 0; i < events.length; i += 1) {
+    if (!events[i].isTrusted) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Any observed event was script-dispatched (`isTrusted === false`).
  * @internal
  */
 export function hasSyntheticEvents(samples: BehavioralSamples): boolean {
-  const events = [
-    ...samples.mouseMoves,
-    ...samples.scrolls,
-    ...samples.keyPresses,
-    ...samples.clicks,
-    ...(samples.touches ?? []),
-  ];
-
-  return events.some((event) => !event.isTrusted);
+  return (
+    hasUntrusted(samples.mouseMoves) ||
+    hasUntrusted(samples.scrolls) ||
+    hasUntrusted(samples.keyPresses) ||
+    hasUntrusted(samples.clicks) ||
+    (samples.touches !== undefined && hasUntrusted(samples.touches))
+  );
 }
 
 /**

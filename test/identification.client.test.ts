@@ -266,6 +266,46 @@ describe("identification components", () => {
     const components = await collectDeviceComponents(createWindow());
     expect(Object.values(components).every((value) => value !== null)).toBe(true);
     expect(components.browser).toBe("chrome/windows");
+
+    const noDebug = await collectDeviceComponents(createWindow({}, {}, { renderer: null }));
+    expect(noDebug.webgl).toBeNull();
+    const noRenderer = await collectDeviceComponents(createWindow({
+      document: {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: (type: string) =>
+            type === "webgl"
+              ? {
+                  getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1, UNMASKED_VENDOR_WEBGL: 2 }),
+                  getParameter: (p: number) => (p === 1 ? 123 : 456),
+                }
+              : null,
+        }),
+      },
+    }));
+    expect(noRenderer.webgl).toBeNull();
+    const noVendor = await collectDeviceComponents(createWindow({
+      document: {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: (type: string) =>
+            type === "webgl"
+              ? {
+                  getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1, UNMASKED_VENDOR_WEBGL: 2 }),
+                  getParameter: (p: number) => (p === 1 ? "ANGLE (Apple, Apple M2)" : 42),
+                }
+              : null,
+        }),
+      },
+    }));
+    expect(noVendor.webgl).toBe("~ANGLE (Apple, Apple M2)");
+    const noGl = await collectDeviceComponents(createWindow({
+      document: { createElement: () => ({ width: 0, height: 0, getContext: () => null }) },
+    }));
+    expect(noGl.webgl).toBeNull();
+    expect(noGl.webglParams).toBeNull();
   });
 });
 

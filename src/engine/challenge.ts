@@ -1,6 +1,9 @@
-import { leadingZeroBits, sha256Words } from "../identification/sha256.js";
+import { sha256LeadingZeroBits } from "../identification/sha256.js";
 import { assertSecret, fromBase64, hmac, randomId, safeEqual, toBase64Url } from "./crypto.js";
 import type { Decision } from "./decide.js";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 /** Invisible proof-of-work challenge. Costs a person a fraction of a second; costs abuse at scale real CPU. */
 export interface Challenge {
@@ -127,7 +130,7 @@ export async function checkChallengeSolution(
   if (challenge.expiresAt < now) {
     return { ok: false, reason: "expired" };
   }
-  if (leadingZeroBits(sha256Words(`${challenge.salt}${candidate.nonce}`)) < challenge.difficulty) {
+  if (sha256LeadingZeroBits(`${challenge.salt}${candidate.nonce}`) < challenge.difficulty) {
     return { ok: false, reason: "wrong-solution" };
   }
   if (
@@ -142,7 +145,7 @@ export async function checkChallengeSolution(
 /** Signs claims as `prefix.body.signature`. */
 export async function signClaims(prefix: string, secret: string, claims: object): Promise<string> {
   assertSecret(secret);
-  const body = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const body = toBase64Url(encoder.encode(JSON.stringify(claims)));
   return `${prefix}.${body}.${await hmac(secret, body)}`;
 }
 
@@ -164,7 +167,7 @@ export async function checkClaims<T extends { action: string; expiresAt: number 
     return { ok: false, reason: "bad-signature" };
   }
 
-  const claims = JSON.parse(new TextDecoder().decode(fromBase64(body))) as T;
+  const claims = JSON.parse(decoder.decode(fromBase64(body))) as T;
   if (claims.expiresAt < now) {
     return { ok: false, reason: "expired" };
   }

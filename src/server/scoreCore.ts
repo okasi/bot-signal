@@ -1,6 +1,6 @@
 import { createAutomationAssessment } from "../automation.js";
 import { getBotUserAgentKind } from "../userAgent.js";
-import { buildServerSignals } from "./analysis.js";
+import { buildServerSignalsWithMeta } from "./analysis.js";
 import type {
   ConfidenceLevel,
   ServerClientContext,
@@ -10,12 +10,10 @@ import type {
 } from "./types.js";
 import type { EnrichedServerContext } from "./enrich.js";
 import {
-  findTlsFingerprintEntry,
-  getUserAgentFamily,
-  isTlsUserAgentMismatch,
+  isTlsEntryMismatchForFamily,
   KNOWN_SUSPICIOUS_TLS_FINGERPRINTS,
 } from "./tls.js";
-import type { TlsFingerprintEntry } from "./tls.js";
+import type { TlsFingerprintEntry, UserAgentFamily } from "./tls.js";
 
 export const DEFAULT_SERVER_THRESHOLD = 0.5;
 
@@ -26,19 +24,18 @@ export const DEFAULT_SERVER_THRESHOLD = 0.5;
  * @internal
  */
 export function aggregateServerSuspicionScore(signals: ServerSignal[]): number {
-  const triggered = signals.filter((signal) => signal.triggered);
-
-  if (triggered.length === 0) {
-    return 0;
-  }
-
   let score = 1;
+  let anyTriggered = false;
 
-  for (const signal of triggered) {
-    score *= 1 - signal.weight;
+  for (let i = 0; i < signals.length; i += 1) {
+    const signal = signals[i];
+    if (signal.triggered) {
+      anyTriggered = true;
+      score *= 1 - signal.weight;
+    }
   }
 
-  return 1 - score;
+  return anyTriggered ? 1 - score : 0;
 }
 
 /**
@@ -49,11 +46,14 @@ export function resolveServerConfidence(
   signals: ServerSignal[],
   suspicionScore: number,
 ): ConfidenceLevel {
-  const triggeredHigh = signals.filter(
-    (signal) => signal.triggered && signal.confidence === "high",
-  ).length;
+  for (let i = 0; i < signals.length; i += 1) {
+    const signal = signals[i];
+    if (signal.triggered && signal.confidence === "high") {
+      return "high";
+    }
+  }
 
-  if (triggeredHigh >= 1 || suspicionScore >= 0.7) {
+  if (suspicionScore >= 0.7) {
     return "high";
   }
 
@@ -98,7 +98,8 @@ function buildResultContext(
 
 function classifyServerAutomation(
   context: ServerClientContext,
-  suspiciousTlsFingerprints: string[],
+  uaFamily: UserAgentFamily,
+  tlsEntry: TlsFingerprintEntry | undefined,
   suspiciousTlsFingerprintEntries: TlsFingerprintEntry[],
 ) {
   const crawlerVerificationEvidence =
@@ -107,15 +108,6 @@ function classifyServerAutomation(
       : context.crawlerVerificationStatus === "spoofed"
         ? "Trusted edge conclusively rejected the claimed crawler identity"
         : undefined;
-  const uaFamily = getUserAgentFamily(context.userAgent);
-  const tlsEntry = context.tlsFingerprint
-    ? findTlsFingerprintEntry(
-        context.tlsFingerprint,
-        suspiciousTlsFingerprints,
-        context.tlsFingerprintType,
-        suspiciousTlsFingerprintEntries,
-      )
-    : undefined;
   const hasFamilyLabel = Boolean(
     tlsEntry &&
       (KNOWN_SUSPICIOUS_TLS_FINGERPRINTS.includes(tlsEntry) ||
@@ -125,18 +117,21 @@ function classifyServerAutomation(
     hasFamilyLabel &&
       context.tlsFingerprint &&
       context.userAgent &&
-      !isTlsUserAgentMismatch(
-        context.tlsFingerprint,
-        context.userAgent,
-        suspiciousTlsFingerprints,
-        context.tlsFingerprintType,
+      !isTlsEntryMismatchForFamily(
+        tlsEntry,
+        uaFamily,
         suspiciousTlsFingerprintEntries,
       ),
   );
-  if (["curl", "python", "go", "java"].includes(uaFamily)) {
+  if (
+    uaFamily === "curl" ||
+    uaFamily === "python" ||
+    uaFamily === "go" ||
+    uaFamily === "java"
+  ) {
     return createAutomationAssessment(
       true,
-      uaFamily as "curl" | "python" | "go" | "java",
+      uaFamily,
       crawlerVerificationEvidence ? "high" : "medium",
       [
         `User-Agent claims ${uaFamily}`,
@@ -190,7 +185,10 @@ export function detectServerClient(
   options: ServerDetectorOptions = {},
 ): ServerClientResult {
   const scoreThreshold = options.scoreThreshold ?? DEFAULT_SERVER_THRESHOLD;
-  const signals = buildServerSignals(context, options);
+  const { signals, uaFamily, suspiciousTlsEntry } = buildServerSignalsWithMeta(
+    context,
+    options,
+  );
   const suspicionScore = aggregateServerSuspicionScore(signals);
   const confidence = resolveServerConfidence(signals, suspicionScore);
   const isLegitClient = suspicionScore < scoreThreshold;
@@ -202,7 +200,8 @@ export function detectServerClient(
     isLegitClient,
     automation: classifyServerAutomation(
       context,
-      options.suspiciousTlsFingerprints ?? [],
+      uaFamily,
+      suspiciousTlsEntry,
       options.suspiciousTlsFingerprintEntries ?? [],
     ),
     context: buildResultContext(context),
